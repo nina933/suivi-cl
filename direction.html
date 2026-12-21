@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Suivi des roadmaps — Direction</title>
+<script src="config.js"></script>
+<script>
+/*
+ * Remplace google.script.run quand la page est servie par GitHub Pages :
+ *  - chaque appel part en POST vers le script (adresse dans config.js) ;
+ *  - la vue (direction ou employé) s'affiche tout de suite avec la copie gardée sur cet appareil,
+ *    puis se met à jour en arrière-plan dès que le script a répondu.
+ */
+(function () {
+  var API = window.API_SUIVI || '';
+  var T = new URLSearchParams(location.search).get('t') || '';
+  window.JETON_URL = T;
+  var VUE = /direction/.test(location.pathname) ? 'dir' : 'emp';
+  var CLE = 'suivi_' + VUE + '_' + T.slice(0, 16);
+  var CHARGEMENTS = { chargerDirection: 1, chargerProjets: 1 };
+
+  function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function lire() { try { var x = JSON.parse(localStorage.getItem(CLE)); return x && x.d ? x : null; } catch (e) { return null; } }
+  function ecrire(d) { try { localStorage.setItem(CLE, JSON.stringify({ d: d, le: Date.now() })); } catch (e) { } }
+
+  // Petit indicateur discret en bas à droite
+  var badge = null, minuteur = null;
+  function etat(txt, type) {
+    if (!document.body) { document.addEventListener('DOMContentLoaded', function () { etat(txt, type); }); return; }
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.setAttribute('role', 'status');
+      badge.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:2000;font:500 12px Inter,system-ui,sans-serif;padding:6px 11px;border-radius:99px;background:#1C2620;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.18);transition:opacity .4s';
+      document.body.appendChild(badge);
+    }
+    clearTimeout(minuteur);
+    badge.textContent = txt;
+    badge.style.background = type === 'erreur' ? '#B42318' : '#1C2620';
+    badge.style.opacity = '1';
+    if (type === 'ok') minuteur = setTimeout(function () { badge.style.opacity = '0'; }, 1500);
+  }
+
+  function nomEmploye(d) {
+    if (!d || !d.employe) return;
+    var f = function () { var s = document.getElementById('nom-employe'); if (s) s.textContent = d.employe; };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', f); else f();
+  }
+
+  function poster(fn, args) {
+    return fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
+      .then(function (r) { if (!r.ok) throw new Error('Le serveur ne répond pas (' + r.status + ').'); return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.erreur || 'Erreur du serveur.'); return j.r; });
+  }
+
+  // Si l'utilisateur est en train d'écrire, la mise à jour attend qu'il quitte le champ
+  function quandLibre(fn) {
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) {
+      a.addEventListener('blur', function () { setTimeout(function () { quandLibre(fn); }, 0); }, { once: true });
+    } else fn();
+  }
+
+  function appel(fn, args, ok, ko) {
+    var echec = function (e) { if (ko) ko(e); else console.error(e); };
+    if (!API || /COLLE/.test(API)) { echec(new Error('Adresse du script manquante : ouvre config.js et colle l’URL qui finit par /exec.')); return; }
+    if (!CHARGEMENTS[fn]) { poster(fn, args).then(function (r) { if (ok) ok(r); }, echec); return; }
+
+    var force = args[1] === true, copie = force ? null : lire(), affiche = '';
+    if (copie) {
+      var d0 = copie.d; d0.aujourdhui = aujourdhui();
+      affiche = JSON.stringify(d0);
+      nomEmploye(d0);
+      try { if (ok) ok(d0); } catch (e) { console.error(e); }
+    }
+    etat('Mise à jour…');
+    poster(fn, args).then(function (d) {
+      ecrire(d); nomEmploye(d);
+      etat('À jour', 'ok');
+      if (JSON.stringify(d) !== affiche && ok) quandLibre(function () { ok(d); });
+    }, function (e) {
+      if (copie) etat('Pas de connexion au serveur : données de ta dernière visite', 'erreur');
+      else { etat(e.message, 'erreur'); echec(e); }
+    });
+  }
+
+  function runner(ok, ko) {
+    return new Proxy({}, {
+      get: function (_, k) {
+        if (k === 'withSuccessHandler') return function (f) { return runner(f, ko); };
+        if (k === 'withFailureHandler') return function (f) { return runner(ok, f); };
+        if (k === 'withUserObject') return function () { return runner(ok, ko); };
+        return function () { appel(String(k), Array.prototype.slice.call(arguments), ok, ko); };
+      }
+    });
+  }
+  window.google = { script: { run: runner(null, null) } };
+})();
+</script>
+<base target="_top">
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* Présentation choisie par Nina (déc. 2026) : vert forêt, police Inter (avant : charte du site, olive et Cabin) */
+    --vert:#1F6B45; --vert-clair:#DDEDE3; --encre:#1C2620; --gris:#56625B; --trait:#E1E7E3;
+    --fond:#F4F8F5; --carte:#FFFFFF; --retard:#B42318; --bientot:#9C6A1E; --fait:#3B7A3A; --avenir:#9CC9AE;
+    --or:#DEA144; --sauge:#BAC791;
+    --rayon:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--fond);color:var(--encre);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  button,select,input,textarea{font:inherit;color:inherit}
+  button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,tr:focus-visible{outline:2px solid var(--vert);outline-offset:2px}
+  .page{max-width:1240px;margin:0 auto;padding:32px 24px 80px}
+  .tete{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px}
+  h1{font-size:30px;font-weight:700;letter-spacing:-0.01em;margin:0;padding-bottom:6px;border-bottom:3px solid var(--or);display:inline-block}
+  .sous{color:var(--gris);margin:4px 0 0}
+  .filtre{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .filtre select{border:1px solid var(--trait);border-radius:10px;padding:8px 12px;background:var(--carte);min-width:190px}
+  .bouton{border:1px solid var(--trait);background:var(--carte);border-radius:10px;padding:8px 12px;cursor:pointer}
+  .bouton:hover{border-color:var(--gris)}
+  .phrase{font-size:19px;line-height:1.5;margin:26px 0 22px;max-width:70ch}
+  .phrase b{font-weight:600;font-variant-numeric:tabular-nums}
+  .phrase .r{color:var(--retard)}
+  .tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .carte{background:var(--carte);border:1px solid var(--trait);border-radius:var(--rayon);padding:18px}
+  .tuile-nom{font-size:13px;color:var(--gris);margin:0 0 6px}
+  .tuile-val{font-size:44px;font-weight:800;letter-spacing:-0.03em;line-height:1;font-variant-numeric:tabular-nums}
+  .tuile-val.vert{color:var(--vert)} .tuile-val.rouge{color:var(--retard)} .tuile-val.orange{color:var(--bientot)}
+  .tuile-note{font-size:13px;color:var(--gris);margin:8px 0 0}
+  .jauge{height:6px;background:var(--trait);border-radius:99px;overflow:hidden;margin-top:12px}
+  .jauge span{display:block;height:100%;background:var(--vert);border-radius:99px}
+  section{margin-top:34px}
+  h2{font-size:18px;font-weight:600;margin:0 0 4px}
+  .aide{font-size:13px;color:var(--gris);margin:0 0 14px}
+  .equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+  .personne{text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:8px}
+  .personne:hover{border-color:var(--gris)}
+  .personne-haut{display:flex;justify-content:space-between;align-items:baseline}
+  .personne-nom{font-weight:600}
+  .personne-pct{font-size:26px;font-weight:800;color:var(--vert);font-variant-numeric:tabular-nums}
+  .pastilles{display:flex;flex-wrap:wrap;gap:6px}
+  .pastille{font-size:12px;border-radius:99px;padding:2px 9px;border:1px solid var(--trait);color:var(--gris);white-space:nowrap}
+  .pastille.rouge{color:var(--retard);border-color:var(--retard)}
+  .pastille.orange{color:var(--bientot);border-color:var(--bientot)}
+  .pastille.vert{color:var(--fait);border-color:var(--fait)}
+  .deux{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;align-items:start}
+  .rang{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:12px;font-weight:700;color:#fff;background:var(--encre)}
+  .rang.r2{background:var(--gris)} .rang.r3{background:transparent;color:var(--gris);border:1px solid var(--trait)}
+  .prio-groupe h3{font-size:14px;font-weight:600;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
+  .prio-liste{list-style:none;margin:0;padding:0}
+  .prio-liste li{padding:10px 0;border-bottom:1px solid var(--trait);display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
+  .prio-liste li:last-child{border-bottom:0}
+  .prio-liste .pastille{grid-row:span 2;align-self:start}
+  .prio-titre{font-weight:600}
+  .prio-meta{font-size:13px;color:var(--gris);grid-column:2}
+  .vide{color:var(--gris);margin:0}
+  .graph{display:flex;align-items:flex-end;gap:6px;height:210px;padding-top:8px;border-bottom:1px solid var(--trait);overflow-x:auto}
+  .colonne{flex:1 0 34px;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;position:relative}
+  .pile{width:100%;max-width:38px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}
+  .pile span{display:block;width:100%}
+  .colonne:hover .bulle{display:block}
+  .bulle{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:var(--encre);color:#fff;font-size:12px;border-radius:8px;padding:6px 9px;white-space:nowrap;z-index:5}
+  .mois{display:flex;gap:6px;overflow-x:hidden}
+  .mois span{flex:1 0 34px;text-align:center;font-size:11px;color:var(--gris);padding-top:4px}
+  .legende{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--gris);margin-top:10px}
+  .legende i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .table-zone{overflow-x:auto;background:var(--carte);border:1px solid var(--trait);border-radius:var(--rayon)}
+  table{width:100%;border-collapse:collapse;min-width:1000px}
+  th{text-align:left;font-size:12px;color:var(--gris);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--trait);white-space:nowrap}
+  td{padding:10px 12px;border-bottom:1px solid var(--trait);vertical-align:top}
+  tr.cat th{background:var(--fond);color:var(--encre);font-size:15px;padding:16px 12px 10px}
+  tr.cat th span{color:var(--gris);font-weight:400;font-size:13px;margin-left:10px}
+  tr.ligne{cursor:pointer}
+  tr.ligne:hover td,tr.ligne.ouverte td{background:#FAFBFA}
+  .num{white-space:nowrap;font-variant-numeric:tabular-nums}
+  th .tri{border:0;background:none;padding:0;font:inherit;color:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+  th .tri:hover{color:var(--encre)}
+  th .tri.actif{color:var(--vert)}
+  .muet{color:var(--gris);font-size:13px}
+  .choix{display:inline-flex;gap:4px}
+  .choix button{width:26px;height:26px;border-radius:50%;border:1px solid var(--trait);background:transparent;color:var(--gris);font-size:12px;cursor:pointer;padding:0}
+  .choix button[aria-pressed="true"]{background:var(--encre);border-color:var(--encre);color:#fff;font-weight:700}
+  .choix button:hover{border-color:var(--encre)}
+  .nom-projet{font-weight:500}
+  .avec-desc{text-decoration:underline dotted var(--avenir);text-underline-offset:3px;cursor:help}
+  .infobulle{position:fixed;z-index:30;max-width:340px;background:var(--encre);color:#fff;font-size:13px;line-height:1.45;border-radius:10px;padding:10px 12px;pointer-events:none;display:none}
+  .compteur{display:block;font-size:12px;color:var(--gris);margin-top:2px}
+  .statut{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid var(--trait);white-space:nowrap}
+  .statut.fait{color:var(--fait);border-color:var(--fait)} .statut.encours{border-color:var(--encre)}
+  .statut.confirmer{color:var(--bientot);border-color:var(--bientot)} .statut.abandon{text-decoration:line-through;color:var(--gris)}
+  .mini{display:inline-block;width:52px;height:6px;border-radius:99px;background:var(--trait);overflow:hidden;vertical-align:middle;margin-right:6px}
+  .mini span{display:block;height:100%;background:var(--vert)}
+  tr.detail td{background:#FAFBFA;padding:4px 12px 18px}
+  .panneau{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px;background:var(--carte);border:1px solid var(--trait);border-radius:var(--rayon);padding:18px}
+  .panneau h4{font-size:12px;color:var(--gris);font-weight:600;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em}
+  .panneau p{margin:0 0 12px}
+  .curseur{display:flex;align-items:center;gap:12px;margin:2px 0 10px}
+  .curseur input{flex:1;accent-color:var(--vert)}
+  .curseur output{font-size:28px;font-weight:800;color:var(--vert);min-width:76px;text-align:right;font-variant-numeric:tabular-nums}
+  .panneau textarea{width:100%;min-height:80px;border:1px solid var(--trait);border-radius:10px;padding:9px 11px;background:var(--fond);resize:vertical}
+  .panneau select{border:1px solid var(--trait);border-radius:10px;padding:6px 10px;background:var(--carte)}
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .principal{border:0;border-radius:10px;padding:9px 14px;background:var(--vert);color:#fff;font-weight:600;cursor:pointer}
+  .principal:disabled{opacity:.5;cursor:default}
+  .historique{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto}
+  .historique li{padding:8px 0;border-bottom:1px solid var(--trait)}
+  .historique li:last-child{border-bottom:0}
+  .h-haut{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--gris)}
+  .h-haut b{color:var(--encre);font-variant-numeric:tabular-nums}
+  .h-txt{white-space:pre-wrap;margin-top:2px}
+  .message{font-size:13px;color:var(--gris)}
+  .message.erreur{color:var(--retard)}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .kpi{background:var(--carte);border:1px solid var(--trait);border-radius:var(--rayon);padding:16px;display:flex;flex-direction:column;gap:6px}
+  .kpi-haut{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .kpi-nom{font-weight:600;font-size:14px;line-height:1.35}
+  .kpi-id{font-size:11px;color:var(--gris);white-space:nowrap;border:1px solid var(--trait);border-radius:99px;padding:1px 7px}
+  .kpi-val{font-size:30px;font-weight:800;letter-spacing:-0.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+  .kpi-val.ok{color:var(--fait)} .kpi-val.ko{color:var(--retard)}
+  .kpi-mois{font-size:12px;color:var(--gris)}
+  .kpi-cible{font-size:13px;color:var(--gris)}
+  .kpi-etat{align-self:flex-start;font-size:12px;border-radius:99px;padding:2px 9px;border:1px solid var(--trait);color:var(--gris)}
+  .kpi-etat.ok{color:var(--fait);border-color:var(--fait)} .kpi-etat.ko{color:var(--retard);border-color:var(--retard)}
+  .evo{margin-top:8px}.evo-barres{position:relative;display:flex;align-items:flex-end;gap:3px;height:62px}
+  .evo-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:100%;min-width:0}
+  .evo-b{display:block;border-radius:3px 3px 0 0;min-height:3px}.evo-b.ok{background:#3E9A63}.evo-b.ko{background:#D9705A}.evo-b.na{background:#C9D6CE}
+  .evo-m{display:block;height:14px;font-size:10px;line-height:14px;text-align:center;color:var(--gris)}
+  .evo-cible{position:absolute;left:0;right:0;border-top:1.5px dashed #1C2620;opacity:.55;pointer-events:none}
+  .evo-leg{font-size:11px;color:var(--gris);margin-top:3px}
+  .spark{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:4px}
+  .spark span{flex:1;background:#DDEDE3;border-radius:3px 3px 0 0;min-height:2px}
+  .spark span:last-child{background:var(--vert)}
+  .kpi-droite{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+  .info{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--gris);color:var(--gris);font-size:11px;font-weight:700;font-style:italic;cursor:help}
+  .info-bulle{display:none;position:absolute;right:-6px;top:24px;z-index:20;width:min(320px,85vw);white-space:pre-line;background:var(--encre);color:#fff;font-style:normal;font-weight:400;font-size:13px;line-height:1.45;border-radius:10px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  .info-bulle b{font-weight:600}
+  .info:hover .info-bulle,.info:focus .info-bulle{display:block}
+  .kpi-groupe{font-size:13px;font-weight:600;color:var(--gris);margin:18px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+  .kpi-alerte{color:var(--gris);font-size:13px}
+  .services{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .services button{border:1px solid var(--trait);background:var(--carte);border-radius:99px;padding:7px 14px;cursor:pointer;font-size:14px}
+  .services button[aria-pressed="true"]{background:var(--encre);border-color:var(--encre);color:#fff}
+  .grille-kpi th button{border:0;background:none;color:var(--vert);font-weight:700;cursor:pointer;padding:0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+  .grille-kpi table{min-width:0;table-layout:fixed}
+  .grille-kpi table.serv th,.grille-kpi table.serv td{padding:8px 8px;white-space:normal}
+  .grille-kpi table.serv thead th{vertical-align:bottom}
+  .grille-kpi table.serv thead th:first-child,.grille-kpi table.serv tbody th{width:130px;text-align:left}
+  .grille-kpi .tri-kpi{border:0;background:none;padding:0;text-decoration:none;font:inherit;font-size:12px;font-weight:600;color:var(--encre);cursor:pointer;text-align:left;line-height:1.3}
+  .grille-kpi .tri-kpi.actif{color:var(--vert)}
+  .grille-kpi .entete-cible{display:block;font-size:11px;font-weight:400;margin-top:3px}
+  .grille-kpi table.serv td.v{white-space:nowrap;font-size:14px}
+  .grille-kpi td.v{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+  .grille-kpi td.v.ok{color:var(--fait)} .grille-kpi td.v.ko{color:var(--retard)} .grille-kpi td.v.na{color:var(--gris);font-weight:400}
+  .fiche{margin-top:18px}
+  .entete-emp{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:24px 0 4px}
+  .entete-emp h2{font-size:28px;font-weight:800;letter-spacing:-0.02em;margin:0}
+  .entete-emp .muet{font-size:15px}
+  .resume-emp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:16px}
+  .titre-bloc.premier{border-top:0;margin-top:20px;padding-top:0}
+  .titre-bloc{font-size:20px;font-weight:700;margin:40px 0 4px;padding-top:20px;border-top:1px solid var(--trait)}
+  .fiche-tete{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .rh-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px}
+  .mesures{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;margin-top:6px}
+  .mesure-v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+  .mesure-v.ko{color:var(--retard)}
+  .mesure-n{font-size:12px;color:var(--gris)}
+  .critere{display:grid;grid-template-columns:150px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+  .critere .jauge{margin:0}
+  .criteres{display:grid;gap:2px;margin-top:6px}
+  .critere-groupe{border-bottom:1px solid var(--trait)}
+  .critere-groupe:last-child{border-bottom:0}
+  .critere-groupe>summary.critere{grid-template-columns:150px 1fr 34px 52px;cursor:pointer;list-style:none;padding:4px 0}
+  .critere-groupe>summary::-webkit-details-marker{display:none}
+  .critere-groupe>summary.critere>span:first-child::before{content:'▸ ';color:var(--gris)}
+  .critere-groupe[open]>summary.critere>span:first-child::before{content:'▾ '}
+  .critere-groupe>summary.sans{display:block;font-size:13px;color:var(--gris)}
+  .fc-compte{font-size:12px;color:var(--gris);text-align:right;font-variant-numeric:tabular-nums}
+  .fc-calcul{font-size:12px;color:var(--gris);margin:2px 0 6px 14px}
+  .faits-crit{list-style:none;margin:0 0 8px 14px;padding:0}
+  .faits-crit li{padding:6px 0;border-top:1px dashed var(--trait);font-size:13px;line-height:1.45}
+  .faits-crit li p{margin:3px 0 0;white-space:pre-line}
+  .fc-tete{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  @media (max-width:520px){.critere-groupe>summary.critere{grid-template-columns:1fr 60px 34px 44px}}
+  .faits{list-style:none;margin:8px 0 0;padding:0}
+  .faits li{padding:7px 0;border-bottom:1px solid var(--trait);font-size:13px}
+  .faits li:last-child{border-bottom:0}
+  .formulaire label{display:block;font-size:12px;color:var(--gris);margin:8px 0 4px}
+  .formulaire input,.formulaire select,.formulaire textarea{width:100%;border:1px solid var(--trait);border-radius:10px;padding:7px 10px;background:var(--fond)}
+  .formulaire .deux-champs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ajout-zone{margin-top:12px}
+  .ajout-zone .formulaire{background:var(--carte);border:1px solid var(--trait);border-radius:var(--rayon);padding:16px;max-width:620px}
+  .jour-en-cours{margin-top:4px!important;color:var(--encre)!important}
+  .evol-ok{color:var(--fait)!important} .evol-ko{color:var(--retard)!important}
+  .tuiles .spark{height:30px;margin-top:10px}
+  .spark.avec-choix span{cursor:pointer}
+  .spark.avec-choix span:last-child{background:#DDEDE3}
+  .spark.avec-choix span.choisie{background:var(--vert)}
+  .spark.avec-choix span:hover{background:var(--avenir)}
+  .avec-exemples{cursor:pointer;position:relative}
+  .bulle{display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:30;background:var(--carte);border:1px solid var(--trait);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.16);padding:10px 12px;width:min(360px,80vw);max-height:280px;overflow:auto;font-size:12.5px;line-height:1.45;color:var(--encre);text-align:left}
+  .bulle b{display:block;margin-bottom:4px;font-size:12px}
+  .bulle ul{margin:0;padding-left:16px}
+  .mesures>div:nth-child(2n) .bulle{left:auto;right:0}
+  .avec-exemples:hover .bulle,.avec-exemples:focus .bulle,.avec-exemples.ouverte .bulle{display:block}
+  .avec-exemples .mesure-n{text-decoration:underline dotted;text-underline-offset:3px}
+  .ng-part.avec-exemples,.table-equipe .avec-exemples,.carte .muet .avec-exemples{position:relative;text-decoration:underline dotted;text-underline-offset:3px}
+  .ng-part .bulle,.table-equipe .bulle{font-weight:400;white-space:normal}
+  .table-equipe td:last-child .bulle{left:auto;right:0}
+  .bulle .bulle-sous{margin-top:8px}
+  .voir-detail{margin-top:10px;align-self:flex-start;background:none;border:0;padding:0;color:var(--accent,#1f5f3f);font-weight:600;font-size:12.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .detail-fond{position:fixed;inset:0;background:rgba(20,30,24,.42);z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px}
+  .detail-boite{background:var(--carte,#fff);border-radius:16px;max-width:1100px;width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+  .detail-tete{display:flex;justify-content:space-between;gap:16px;padding:18px 22px 10px;border-bottom:1px solid var(--trait,#e3e7e4)}
+  .detail-tete h3{margin:0 0 4px;font-size:17px}
+  .detail-fermer{background:none;border:0;font-size:26px;line-height:1;cursor:pointer;color:inherit}
+  .detail-corps{padding:12px 22px 18px;overflow:auto}
+  .detail-resume{font-weight:600;margin:4px 0 10px}
+  .detail-table table{border-collapse:collapse;width:100%;font-size:13px}
+  .detail-table th{position:sticky;top:0;background:var(--carte,#fff);text-align:left;border-bottom:1px solid var(--trait,#e3e7e4);padding:6px 8px;white-space:nowrap}
+  .detail-table td{border-bottom:1px solid var(--trait,#eef1ef);padding:6px 8px;vertical-align:top}
+  .detail-table td.num{text-align:right;white-space:nowrap}
+  .faits-journal{margin:10px 0 0;padding-left:18px;font-size:13px;line-height:1.5;max-height:260px;overflow:auto}
+  .faits-journal li{margin-bottom:4px}
+  .bulle.bulle-detail b,.note-globale .bulle.bulle-detail b{display:block;font-size:12.5px;font-weight:700;letter-spacing:0;color:var(--encre);margin:0 0 4px}
+  .bulle.bulle-detail{font-size:12.5px;font-weight:400;cursor:default;white-space:normal}
+  .resume-emp .carte.avec-exemples .tuile-nom{text-decoration:underline dotted;text-underline-offset:3px}
+  table.admin{min-width:0}
+  table.admin td{vertical-align:middle;padding:6px 8px;font-size:13px}
+  .message.ok{color:var(--fait)}
+  .note-globale{margin-top:18px;padding:12px 18px;border-left:4px solid var(--or);background:var(--carte,#fff);border:1px solid var(--trait);border-left-width:4px;border-radius:10px;font-size:16px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+  .note-globale b{font-size:30px;font-weight:800;letter-spacing:-0.02em}
+  .cible-ligne{display:block;font-size:11px;font-weight:400;color:var(--gris);margin-top:1px}
+  .note-globale b.vert{color:var(--vert)} .note-globale b.rouge{color:var(--retard)}
+  .note-globale .ng-part{font-size:14px;background:var(--fond,#F1F3EE);border-radius:99px;padding:2px 10px;cursor:help}
+  details.saisie{margin-top:14px;border-top:1px solid var(--trait);padding-top:10px}
+  details.saisie summary{cursor:pointer;color:var(--vert);font-weight:600;font-size:14px}
+  details.saisie .formulaire{margin-top:8px}
+  details.def{margin-top:30px;color:var(--gris);font-size:13px}
+  details.def summary{cursor:pointer}
+  .chargement{color:var(--gris);padding:60px 0;text-align:center}
+  @media (max-width:640px){.page{padding:22px 14px 60px}h1{font-size:24px}.phrase{font-size:17px}.tuile-val{font-size:36px}}
+  /* Pilotage de la direction */
+  .pilote{display:flex;flex-direction:column;gap:28px;margin-bottom:34px}
+  .pilote h2{font-size:16px;font-weight:600;margin:0 0 10px}
+  .pilote-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .pcarte{background:var(--carte);border:1px solid var(--trait);border-radius:14px;padding:16px;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-height:44px}
+  .pcarte:hover{border-color:var(--vert)}
+  .pcarte .plabel{font-size:12px;color:var(--gris)}
+  .pcarte .pval{font-size:28px;font-weight:600;line-height:1.15}
+  .pcarte .pval.rouge{color:var(--retard)}
+  .pcarte .ptexte{font-size:13px}
+  .pcarte .ptete{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .pcarte .pnom{font-size:15px;font-weight:600}
+  .pcarte .pligne{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+  .pcarte .pligne span:first-child{color:var(--gris)}
+  .pcarte .pligne b{white-space:nowrap}
+  .pchip{font-size:11px;font-weight:600;border-radius:99px;padding:3px 9px;white-space:nowrap}
+  .pchip.ok{color:#1F6B45;background:#DDEDE3} .pchip.ko{color:var(--retard);background:var(--retard-fond,#FDECEA)} .pchip.na{color:var(--gris);background:var(--fond)}
+  .table-equipe{width:100%;border-collapse:collapse;font-size:14px}
+  .table-equipe th,.table-equipe td{padding:12px 14px;text-align:left;border-top:1px solid var(--trait)}
+  .table-equipe thead th{font-size:12px;font-weight:500;color:var(--gris);border-top:0}
+  .table-equipe tbody th button{font:inherit;font-weight:600;background:none;border:0;padding:0;color:var(--vert);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .table-equipe .mini-jauge{display:inline-block;width:80px;height:6px;border-radius:99px;background:var(--vert-clair);vertical-align:middle;margin-right:8px;overflow:hidden}
+  .table-equipe .mini-jauge span{display:block;height:100%;background:var(--vert)}
+  .table-equipe .rouge,.pcarte .rouge{color:var(--retard)}
+  .pres-detail{margin-top:12px;background:var(--carte);border:1px solid var(--trait);border-radius:14px;padding:12px 16px}
+  .pres-detail .aide{font-size:12px;margin:0 0 8px}
+  .pres-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:2px 16px}
+  .pres-item{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;font-size:13px;padding:3px 0}
+  .pres-item label{cursor:pointer;display:flex;align-items:center;gap:4px}
+  .pres-item.absent label{color:var(--gris)}
+  .pres-info{font-size:12px;color:var(--gris)} .pres-info.rouge{color:var(--retard);font-weight:600}
+  .pres-form{display:flex;gap:4px;width:100%}
+  .pres-form select,.pres-form input{font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--trait);border-radius:6px;min-width:0;flex:1}
+  .pres-form button{font-size:12px;padding:4px 8px}
+  .boite-equipe{background:var(--carte);border:1px solid var(--trait);border-radius:14px;overflow-x:auto}
+  .retours-dir{max-height:420px}
+  .retours-dir li.non-lu{border-left:3px solid var(--or);padding-left:10px}
+  .retours-dir .lu{font-size:12px;color:var(--gris);display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
+  .lien{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--vert);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+</style>
+</head>
+<body>
+<div class="infobulle" id="infobulle" role="tooltip"></div>
+<main class="page">
+  <header class="tete">
+    <div>
+      <h1>Suivi des roadmaps</h1>
+      <p class="sous">Café Liégeois, vue direction<span id="ventes-brutes"></span></p>
+    </div>
+    <div class="filtre">
+      <label for="filtre-emp" class="muet">Employé</label>
+      <select id="filtre-emp"><option value="">Toute l’équipe</option></select>
+      <button type="button" class="bouton" id="actualiser">Actualiser</button>
+      <button type="button" class="bouton" id="admin-btn">Administration</button>
+    </div>
+  </header>
+  <div id="contenu"><p class="chargement">Chargement des projets…</p></div>
+</main>
+
+<script>
+var TBM = (function () {
+  var GRAIN = 'semaine', SEL = '';
+  var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+  function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function date(s) { var a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); }
+  function dl(s) { var d = date(s); return d.getDate() + ' ' + MOIS[d.getMonth()] + ' ' + d.getFullYear(); }
+  // Début de la période qui contient le jour s
+  function debut(grain, s) {
+    var d = date(s);
+    if (grain === 'semaine') d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    else if (grain === 'mois') d.setDate(1);
+    else { d.setMonth(0); d.setDate(1); }
+    return iso(d);
+  }
+  function precedent(grain, s) { var d = date(s); if (grain === 'semaine') d.setDate(d.getDate() - 7); else if (grain === 'mois') d.setMonth(d.getMonth() - 1); else d.setFullYear(d.getFullYear() - 1); return iso(d); }
+  function fin(grain, s) { var d = date(s); if (grain === 'semaine') d.setDate(d.getDate() + 6); else if (grain === 'mois') { d.setMonth(d.getMonth() + 1); d.setDate(0); } else { d.setMonth(11); d.setDate(31); } return iso(d); }
+  function lib(grain, s) { if (grain === 'semaine') return 'Semaine du ' + dl(s); if (grain === 'mois') { var d = date(s); return MOIS[d.getMonth()] + ' ' + d.getFullYear(); } return s.slice(0, 4); }
+  // Somme des jours entre a et b (inclus) : commandes, remboursements, ventes, visites ; conversion pondérée par les visites ;
+  // commandes à préparer = dernier relevé de la période
+  function agreger(jours, a, b) {
+    var r = { cmd: 0, remb: 0, ventes: 0, brut: 0, vis: 0, convPond: 0, prep: null, n: 0 };
+    jours.forEach(function (j) {
+      if (j[0] < a || j[0] > b) return;
+      r.n++; r.cmd += j[1] || 0; r.remb += j[2] || 0; r.ventes += j[3] || 0; r.brut += j[7] || 0; r.vis += j[4] || 0; r.convPond += (j[5] || 0) * (j[4] || 0);
+      if (j[6] != null) r.prep = j[6];
+    });
+    r.conv = r.vis ? r.convPond / r.vis : null;
+    return r.n ? r : null;
+  }
+  var entier = function (x) { return Math.round(x).toLocaleString('fr-CA'); };
+  var argent = function (x) { return Math.round(x).toLocaleString('fr-CA') + ' $'; };
+  var pct = function (x) { return (x * 100).toLocaleString('fr-CA', {maximumFractionDigits: 2}) + ' %'; };
+
+  function bloc(data, redessiner) {
+    var tb = (data && data.tb) || {}, jours = tb.jours || [], sec = el('section', 'coup-oeil');
+    if (!document.getElementById('css-tb-mini')) { var st = document.createElement('style'); st.id = 'css-tb-mini';
+      st.textContent = '.coup-oeil{margin:16px 0 22px}.coup-oeil .entete-svc{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:0 0 10px}.coup-oeil h2{font-size:14px;font-weight:600;margin:0}.coup-oeil .aide{font-size:12px;margin:0;color:var(--gris)}.coup-oeil .services{margin:0;gap:6px}.coup-oeil .services button{padding:3px 11px;font-size:12px}.tb-mini{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}.tb-mini .carte{border:1px solid var(--trait);border-radius:14px;background:var(--carte);padding:16px;display:flex;flex-direction:column;gap:4px;min-width:0;margin:0}.tb-mini .tuile-nom{font-size:12px;color:var(--gris);margin:0;line-height:1.3}.tb-mini .tuile-val{font-size:28px;font-weight:600;letter-spacing:-0.01em;line-height:1.15;font-variant-numeric:normal;color:var(--encre)}.tb-mini .tuile-val.rouge{color:var(--retard)}.tb-mini .tuile-note{font-size:13px;margin:0;line-height:1.35;color:var(--encre)}.tb-mini .tuile-note.evol-ok,.tb-mini .tuile-note.evol-ko{font-size:12px}.tb-mini .tuile-note.jour-en-cours{color:var(--encre);font-size:12px}.tb-mini .spark{height:26px;margin-top:auto;padding-top:10px;gap:2px}.tb-mini .spark span{background:#DDEDE3;cursor:pointer}.tb-mini .spark.avec-choix span.choisie{background:var(--vert)}#tb-bulle{display:none;position:fixed;z-index:50;max-width:340px;white-space:pre-line;background:#1C2620;color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}.tb-mini .carte{cursor:default}';
+
+      document.head.appendChild(st); }
+    var entete = el('div', 'entete-svc'); entete.append(el('h2', null, 'Chiffres — Performance vendeurs')); sec.append(entete);
+    if (!jours.length) { entete.append(el('p', 'aide', 'Pas encore de données : lance installerTableauBord dans Base RH.')); return sec; }
+    var auj = jours[jours.length - 1][0];
+    // Périodes : 12 semaines, 24 mois, toutes les années ; la période en cours est incluse « à date »
+    var nb = { semaine: 12, mois: 24, annee: 99 }[GRAIN], periodes = [], p = debut(GRAIN, auj);
+    while (periodes.length < nb && p >= jours[0][0].slice(0, 4) + '-01-01' && fin(GRAIN, p) >= jours[0][0]) { periodes.unshift(p); p = precedent(GRAIN, p); }
+    var idx = SEL ? periodes.indexOf(SEL) : -1;
+    if (idx < 0) { SEL = ''; idx = periodes.length - 1; }
+    var cle = periodes[idx], enCours = cle === debut(GRAIN, auj);
+    // Arrêt « à date » : même nombre de jours écoulés dans la période précédente
+    var ecoules = Math.round((date(auj) - date(cle)) / 86400000);
+    function valeur(c) { if (c !== debut(GRAIN, auj)) return agreger(jours, c, fin(GRAIN, c)); return agreger(jours, c, auj); }
+    var der = valeur(cle) || {};
+    var pc = precedent(GRAIN, cle), prec;
+    if (enCours) { var lim = date(pc); lim.setDate(lim.getDate() + ecoules); var limS = iso(lim); if (limS > fin(GRAIN, pc)) limS = fin(GRAIN, pc); prec = agreger(jours, pc, limS) || {}; }
+    else prec = agreger(jours, pc, fin(GRAIN, pc)) || {};
+    var libComp = { semaine: 'semaine précédente', mois: 'mois précédent', annee: 'année précédente' }[GRAIN] + (enCours ? ' au même jour' : '');
+
+    var barre = el('div', 'services');
+    [['semaine', 'Semaine'], ['mois', 'Mois'], ['annee', 'Année']].forEach(function (g) {
+      var b = el('button', null, g[1]); b.type = 'button'; b.setAttribute('aria-pressed', g[0] === GRAIN ? 'true' : 'false');
+      b.addEventListener('click', function () { GRAIN = g[0]; SEL = ''; GRAIN_S = g[0]; SEL_S = g[0] === 'semaine' ? '' : debut(g[0], iso(new Date())); CHANGE_PER = true; redessiner(); });
+      barre.append(b);
+    });
+    entete.append(barre);
+    var aide = el('p', 'aide');
+    var maj = tb.maj ? ' Mis à jour à ' + tb.maj.slice(11, 16).replace(':', ' h ') + '.' : '';
+    aide.append(lib(GRAIN, cle) + (enCours ? ' à ce jour' : '') + ' — % vs ' + libComp + '.' + maj + ' ');
+    if (SEL) { var ret = el('button', 'bouton', '← Période en cours'); ret.type = 'button'; ret.addEventListener('click', function () { SEL = ''; redessiner(); }); aide.append(ret); }
+    entete.append(aide);
+
+    var series = periodes.map(function (c) { return valeur(c) || {}; });
+    var g = el('div', 'tuiles tb-mini');
+    function tuile(nom, champ, fmt, mieuxSiBas) {
+      var d = el('div', 'carte'), v = der[champ];
+      d.append(el('p', 'tuile-nom', nom), el('div', 'tuile-val', v == null ? '—' : fmt(v)));
+      var q = prec[champ];
+      if (v != null && q != null && q !== 0) {
+        var ev = (v - q) / Math.abs(q), bon = mieuxSiBas ? ev < 0 : ev > 0;
+        var cmp = el('p', 'tuile-note ' + (Math.abs(ev) < 0.005 ? '' : bon ? 'evol-ok' : 'evol-ko'), (Math.abs(ev) < 0.005 ? '= ' : ev > 0 ? '▲ +' : '▼ ') + Math.round(ev * 100) + ' % (' + fmt(q) + ')');
+        cmp.title = 'vs ' + libComp + ' : ' + fmt(q); d.append(cmp);
+      }
+      var max = Math.max.apply(null, series.map(function (r) { return Math.abs(r[champ] || 0); })) || 1;
+      var sp = el('div', 'spark avec-choix');
+      series.forEach(function (r, i) {
+        var b = el('span', i === idx ? 'choisie' : null); b.style.height = Math.max(4, Math.abs(r[champ] || 0) / max * 100) + '%';
+        b.title = lib(GRAIN, periodes[i]) + (periodes[i] === debut(GRAIN, auj) ? ' (à ce jour)' : '') + ' : ' + (r[champ] == null ? '—' : fmt(r[champ]));
+        b.addEventListener('click', function () { SEL = periodes[i]; GRAIN_S = GRAIN; SEL_S = periodes[i]; CHANGE_PER = true; redessiner(); });
+        sp.append(b);
+      });
+      d.append(sp);
+      return d;
+    }
+    function ligne(d, gras, reste) { var q = el('p', 'tuile-note jour-en-cours'); q.append(el('b', null, gras), reste || ''); d.insertBefore(q, d.querySelector('.spark')); }
+    var tv = tuile('Ventes nettes', 'ventes', argent, false);
+    var jAuj = jours[jours.length - 1];
+    if (GRAIN === 'semaine' && !SEL && ecoules > 0) ligne(tv, 'Auj. ' + argent(jAuj[3] || 0), ' · ' + entier(jAuj[1] || 0) + ' cmd');
+    var tbrut = tuile('Ventes brutes', 'brut', argent, false);
+    var trem = tuile('Remboursements', 'remb', argent, true), tvis = tuile('Visites', 'vis', entier, false), tconv = tuile('Taux de conversion', 'conv', pct, false), tcmd = tuile('Commandes', 'cmd', entier, false);
+    bulleSur(tv, 'On additionne les ventes Shopify de la période (caisse et en ligne), remises et remboursements déduits, hors taxes et livraison.');
+    bulleSur(tbrut, 'On additionne les ventes Shopify de la période avant remises et retours, hors taxes et livraison.');
+    bulleSur(trem, 'On additionne les montants remboursés pendant la période (le remboursement compte le jour où il est fait).');
+    bulleSur(tvis, 'On additionne les visites du site enregistrées par Shopify pendant la période.');
+    bulleSur(tconv, 'Commandes en ligne ÷ visites du site, pour la période (moyenne pondérée par les visites de chaque jour).');
+    bulleSur(tcmd, 'On compte les commandes passées pendant la période.');
+    g.append(tv, tbrut, trem, tvis, tconv, tcmd);
+    sec.append(g);
+    return sec;
+  }
+
+  // Explication de chaque chiffre (bulle au survol) : d'où vient le chiffre et comment il est calculé
+  var EXPLI = {
+    'Entrepôt|Commandes à préparer': 'On compte les commandes en ligne payées dans les 30 derniers jours et pas encore expédiées (les ventes en caisse ne sont pas comptées). Relevé chaque heure dans Shopify.',
+    'Entrepôt|Commandes à préparer en retard': 'Parmi les commandes à préparer, on compte celles créées il y a plus de 48 h, précommandes comprises.',
+    'Entrepôt|dont commandes en retard · rupture sans PO': 'Parmi les commandes en retard, on compte celles qui attendent un produit en rupture (stock négatif) pour lequel aucune commande fournisseur (PO) ni transfert n’est en cours.',
+    'Entrepôt|dont commandes en retard · rupture avec PO': 'Parmi les commandes en retard, on compte celles qui attendent un produit en rupture déjà commandé au fournisseur (PO ou transfert en cours) : il faut attendre la réception.',
+    'Entrepôt|Produits en rupture sans PO': 'On compte les produits dont le stock Shopify est négatif et qui n’ont ni commande fournisseur ni transfert en cours (lecture de Forecast V4, mêmes exclusions que l’inventory dashboard).',
+    'Entrepôt|Réclamations transporteur': 'On compte les réclamations transporteur de ce mois-ci. Le détail donne les pertes du mois et les réclamations pas encore fermées, tous mois confondus.',
+    'Entrepôt|Erreurs d’expédition cette semaine': 'On compte les erreurs d’expédition notées depuis lundi dans le fichier « Erreur shipping », sans les erreurs du transporteur.',
+    'Entrepôt|Coût des erreurs d’expédition': 'On additionne le coût des erreurs d’expédition du mois notées dans le fichier « Erreur shipping ». En « Année », on additionne les mois.',
+    'Opérations terrain|Événements prévus ce mois-ci': 'On compte les événements prévus ce mois-ci dans le calendrier des événements.',
+    'Opérations terrain|Revenu des événements': 'On additionne le revenu saisi pour les événements du mois.',
+    'Opérations terrain|Coût total des événements': 'On additionne les coûts saisis pour les événements du mois.',
+    'Service client|Courriels à répondre': 'On prend les courriels de clients reçus sur service@ depuis 30 jours et on compte ceux dont le fil n’a reçu aucune réponse. Relu à 9 h, 14 h et 18 h. Les fils dont le dernier message vient de nous ne sont pas comptés. Ce chiffre sera affiné (réponses courtes aux courriels automatiques) avec la mise à jour du script de Base RH ; pour savoir ce qui attend vraiment, regarde « Courriels non lus ».',
+    'Service client|Note Google': 'Moyenne des avis Google de tous les emplacements (Inputkit).',
+    'Technique|Machines en attente de réparation': 'On compte les commandes de réparation Shopify encore ouvertes, pas encore marquées « traitées ».',
+    'Technique|Machines réparées': 'On compte les commandes de réparation traitées dans le mois. En « Année », on additionne les mois.',
+    'Technique|Délai de traitement': 'Pour les réparations traitées dans le mois : jours ouvrés entre la création de la commande de réparation et son traitement, en moyenne. En « Année », moyenne des mois.',
+    'Technique|Revenu de la technique': 'On additionne le sous-total hors taxes des commandes de réparation créées dans le mois.',
+    'Ventes|Courriels sans réponse — ventes@': 'On compte les nouveaux fils reçus sur ventes@ depuis 30 jours qui n’ont reçu aucune réponse.',
+    'Ventes|Courriels sans réponse — experience@': 'On compte les nouveaux fils reçus sur experience@ depuis 30 jours qui n’ont reçu aucune réponse.',
+    'Ventes|$ sauvés (remboursements)': 'Commandes du mois dont la note commence par « AD » : montant de la commande moins le montant remboursé, additionné.',
+    'Ventes|$ perdus (remboursés)': 'Commandes du mois dont la note commence par « AD » : montants remboursés, additionnés.',
+    'Ventes|Appels à rappeler': 'Appels manqués des 7 derniers jours sur Quo qui n’ont pas encore été rappelés.',
+    'Ventes|Appels non retournés dans la journée': 'Appels manqués ce mois-ci qui n’ont pas été rappelés le jour même.',
+    'Ventes commerciales|Leads non répondus dans la journée': 'Leads commerciaux de ce mois-ci qui n’ont pas reçu de réponse le jour même.',
+    'Ventes commerciales|Ventes commerciales du jour': 'Sous-total hors taxes des commandes commerciales passées aujourd’hui.'
+  };
+  // Chiffres calculés par mois (le relevé de fin de mois = total ou moyenne du mois) : en « Année », on additionne (somme)
+  // ou on fait la moyenne (moyenne) des mois. Les autres chiffres sont des relevés à un instant (stock, file d’attente).
+  var PAR_MOIS = {
+    'Technique|Machines réparées': 'somme', 'Technique|Délai de traitement': 'moyenne', 'Technique|Revenu de la technique': 'somme',
+    'Entrepôt|Coût des erreurs d’expédition': 'somme', 'Opérations terrain|Revenu des événements': 'somme',
+    'Opérations terrain|Coût total des événements': 'somme', 'Ventes|$ sauvés (remboursements)': 'somme', 'Ventes|$ perdus (remboursés)': 'somme'
+  };
+  var GRAIN_S = 'maintenant', SEL_S = '', CHANGE_PER = false;
+  function fmtS(v, unite) {
+    if (v == null || v === '' || isNaN(Number(v))) return '—';
+    v = Number(v);
+    if (unite === '$') return argent(v);
+    if (unite === '/5') return v.toLocaleString('fr-CA', {maximumFractionDigits: 1}) + ' / 5';
+    if (unite === 'j') return v.toLocaleString('fr-CA', {maximumFractionDigits: 1}) + ' j';
+    return entier(v);
+  }
+  // Dernier point [date, valeur] d'une série entre a et b (inclus)
+  function dernierPoint(serie, a, b) { var r = null; (serie || []).forEach(function (p) { if (p[0] >= a && p[0] <= b) r = p; }); return r; }
+  // Valeur d'un indicateur sur une période [a, b] : { v, n (nombre de mois), sans (raison si pas de valeur) }
+  function valeurPeriode(cle, serie, grain, a, b) {
+    var typ = PAR_MOIS[cle];
+    if (!typ) { var pt = dernierPoint(serie, a, b); return pt ? { v: Number(pt[1]), date: pt[0] } : { v: null, sans: 'releve' }; }
+    if (grain === 'semaine') return { v: null, sans: 'semaine' };
+    var vals = [], m = a.slice(0, 7);
+    while (m <= b.slice(0, 7)) {
+      var p = dernierPoint(serie, m + '-01', m + '-31'); if (p) vals.push(Number(p[1]));
+      var d = date(m + '-01'); d.setMonth(d.getMonth() + 1); m = iso(d).slice(0, 7);
+    }
+    if (!vals.length) return { v: null, sans: 'mois' };
+    var t = vals.reduce(function (s, x) { return s + x; }, 0);
+    return { v: typ === 'somme' ? t : t / vals.length, n: vals.length, typ: typ };
+  }
+  function service(data, nom, redessiner, libelle) {
+    var tb = (data && data.tb) || {}, sv = tb.services || [], hist = tb.historique || {}, sec = el('section', 'coup-oeil');
+    bloc({ tb: {} }, function () {});   // injecte le style compact
+    var entete = el('div', 'entete-svc'); entete.append(el('h2', null, 'Chiffres — ' + (libelle || nom))); sec.append(entete);
+    var l = sv.filter(function (x) { return x.service === nom; });
+    if (!l.length) { entete.append(el('p', 'aide', sv.length ? 'Pas d’indicateur pour ce service.' : 'Pas encore de chiffres : recharge la page dans quelques minutes (calcul chaque heure dans Base RH).')); return sec; }
+    var barre = el('div', 'services');
+    [['maintenant', 'Maintenant'], ['semaine', 'Semaine'], ['mois', 'Mois'], ['annee', 'Année']].forEach(function (g) {
+      var b = el('button', null, g[1]); b.type = 'button'; b.setAttribute('aria-pressed', g[0] === GRAIN_S ? 'true' : 'false');
+      b.addEventListener('click', function () { GRAIN_S = g[0]; SEL_S = ''; CHANGE_PER = true; redessiner(); });
+      barre.append(b);
+    });
+    entete.append(barre);
+    var auj = iso(new Date());
+    // Premier relevé de l'historique de ce service (pour dire depuis quand on a des chiffres)
+    var premier = '';
+    Object.keys(hist).forEach(function (k) { if (k.indexOf(nom + '|') === 0 && hist[k].length && (!premier || hist[k][0][0] < premier)) premier = hist[k][0][0]; });
+    if (GRAIN_S === 'maintenant') {
+      entete.append(el('p', 'aide', l[0].maj ? 'Mis à jour à ' + l[0].maj.slice(11, 16).replace(':', ' h ') + '.' : ''));
+    } else {
+      var nb = { semaine: 12, mois: 13, annee: 5 }[GRAIN_S], periodes = [], p = debut(GRAIN_S, auj);
+      while (periodes.length < nb) { periodes.push(p); p = precedent(GRAIN_S, p); }
+      if (periodes.indexOf(SEL_S) < 0) SEL_S = periodes[0];
+      var sel = el('select'); sel.setAttribute('aria-label', 'Période');
+      sel.style.cssText = 'font:inherit;font-size:12px;border:1px solid var(--trait);border-radius:99px;padding:4px 10px;background:var(--carte)';
+      periodes.forEach(function (c) { sel.append(new Option(lib(GRAIN_S, c) + (c === periodes[0] ? ' (en cours)' : ''), c)); });
+      sel.value = SEL_S;
+      sel.addEventListener('change', function () { SEL_S = sel.value; CHANGE_PER = true; redessiner(); });
+      entete.append(sel, el('p', 'aide', 'Chiffres du mois : total ou moyenne de la période. Relevés (files d’attente, stocks) : valeur à la fin de la période' + (premier ? ' — relevés disponibles depuis le ' + dl(premier) : '') + '.'));
+    }
+    var g = el('div', 'tuiles tb-mini');
+    l.forEach(function (x) {
+      var d = el('div', 'carte'), cls = '', txt, note = x.detail, cle = x.service + '|' + x.nom, serie = hist[cle] || [];
+      if (GRAIN_S === 'maintenant') {
+        txt = fmtS(x.valeur, x.unite); if (/^Erreur/.test(x.detail || '')) cls = ' rouge';
+      } else {
+        var a = SEL_S, b = fin(GRAIN_S, SEL_S); if (b > auj) b = auj;
+        var r = valeurPeriode(cle, serie, GRAIN_S, a, b), pc = precedent(GRAIN_S, SEL_S), q = valeurPeriode(cle, serie, GRAIN_S, pc, fin(GRAIN_S, pc));
+        txt = r.v == null ? '—' : fmtS(r.v, x.unite);
+        if (r.sans === 'semaine') note = 'Chiffre calculé par mois : choisis « Mois » ou « Année ».';
+        else if (r.sans) note = 'Pas de relevé sur cette période' + (premier ? ' (relevés depuis le ' + dl(premier) + ')' : '') + '.';
+        else if (r.typ) note = (r.typ === 'somme' ? 'Total' : 'Moyenne') + (GRAIN_S === 'annee' ? ' de ' + r.n + ' mois' : ' du mois') + (b === auj ? ', à ce jour' : '');
+        else note = 'Relevé du ' + dl(r.date);
+        if (r.v != null && q.v != null && q.v !== 0) { var ev = (r.v - q.v) / Math.abs(q.v); note += ' · ' + (ev >= 0 ? '▲ +' : '▼ ') + Math.round(ev * 100) + ' % (' + fmtS(q.v, x.unite) + ')'; }
+      }
+      var nomT = el('p', 'tuile-nom', x.nom);
+      d.append(nomT, el('div', 'tuile-val' + cls, txt));
+      if (note) d.append(el('p', 'tuile-note', note));
+      bulleSur(d, x.bulle || EXPLI[cle] || x.detail || x.nom);
+      // Petites barres : 12 dernières périodes (semaines si « Maintenant »)
+      var gr = GRAIN_S === 'maintenant' ? (PAR_MOIS[cle] ? 'mois' : 'semaine') : GRAIN_S;
+      if (gr === 'semaine' && PAR_MOIS[cle]) gr = 'mois';
+      if (serie.length > 1) {
+        var pers = [], pp = debut(gr, auj);
+        for (var ip = 0; ip < 12; ip++) { pers.unshift(pp); pp = precedent(gr, pp); }
+        var vals = pers.map(function (c) { var f = fin(gr, c); var rr = valeurPeriode(cle, serie, gr, c, f > auj ? auj : f); return rr.v == null ? null : Math.abs(rr.v); });
+        var mx = Math.max.apply(null, vals.map(function (v) { return v || 0; })) || 1;
+        var sp = el('div', 'spark avec-choix');
+        pers.forEach(function (c, iv) {
+          var bb = el('span', (GRAIN_S === 'maintenant' ? iv === pers.length - 1 : c === SEL_S) ? 'choisie' : null);
+          bb.style.height = (vals[iv] == null ? 4 : Math.max(4, vals[iv] / mx * 100)) + '%';
+          if (vals[iv] == null) bb.style.opacity = '.35';
+          bb.title = lib(gr, c) + ' : ' + (vals[iv] == null ? '—' : fmtS(vals[iv], x.unite));
+          bb.addEventListener('click', function (e) { e.stopPropagation(); GRAIN_S = gr; SEL_S = c; CHANGE_PER = true; redessiner(); });
+          sp.append(bb);
+        });
+        d.append(sp);
+      }
+      g.append(d);
+    });
+    sec.append(g);
+    return sec;
+  }
+  // Période choisie dans les tuiles, reportée au tableau des KPIs (une seule fois, après un clic) : '' | 'aaaa-mm' | 'AN:aaaa'
+  function prendrePeriode() {
+    if (!CHANGE_PER) return null;
+    CHANGE_PER = false;
+    var gr = GRAIN_S, s = SEL_S || (gr === 'mois' || gr === 'annee' ? debut(gr, iso(new Date())) : '');
+    if (gr === 'mois' && s) return s.slice(0, 7);
+    if (gr === 'annee' && s) return 'AN:' + s.slice(0, 4);
+    return '';
+  }
+  // Bulle d'explication qui suit la souris et disparaît dès qu'on quitte la case
+  function bulleSur(elm, texte) {
+    elm.setAttribute('aria-description', texte);
+    var b = function () { var x = document.getElementById('tb-bulle'); if (!x) { x = el('div'); x.id = 'tb-bulle'; document.body.appendChild(x); } return x; };
+    elm.addEventListener('mouseenter', function () { var x = b(); x.textContent = texte; x.style.display = 'block'; });
+    elm.addEventListener('mousemove', function (e) {
+      var x = b(), w = x.offsetWidth, l = e.clientX + 14;
+      if (l + w > window.innerWidth - 8) l = e.clientX - w - 14;
+      x.style.left = l + 'px'; x.style.top = (e.clientY + 16) + 'px';
+    });
+    elm.addEventListener('mouseleave', function () { var x = document.getElementById('tb-bulle'); if (x) x.style.display = 'none'; });
+  }
+  function serieDernierPoint(data, svc, nom, a, b) { return dernierPoint(((data && data.tb && data.tb.historique) || {})[svc + '|' + nom], a, b); }
+  return { bloc: bloc, service: service, prendrePeriode: prendrePeriode, fmtS: fmtS, serieDernierPoint: serieDernierPoint, debut: debut, fin: fin, lib: lib };
+
+})();
+</script>
+<script>
+  var JETON = window.JETON_URL;
+  var D_INITIAL = null;
+  var D = null;          // données
+  var EMP = '';          // filtre responsable
+  var OUVERT = '';       // projet ouvert (ligne)
+  var SERVICE = '';      // service affiché dans « Indicateurs par service »
+  var FICHE = '';        // employé (nom Base RH) dont la fiche est ouverte depuis la vue par service
+  var PER_PIL = '';         // période du pilotage : '' = maintenant, 'aaaa-mm' = un mois, 'AN:aaaa' = une année
+  var VUE_SERVICE = false; // false = page Pilotage ; true = page d'un service (clic sur une carte)
+  var AJOUT = false;     // formulaire d'ajout de projet ouvert
+  var MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  var STATUT_CLS = {'Fait': 'fait', 'En cours': 'encours', 'À confirmer': 'confirmer', 'Abandonné': 'abandon'};
+
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function cle(p) { return p.employe + '|' + p.projet; }
+  function dateLoc(iso) { if (!iso) return null; var a = iso.slice(0, 10).split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); }
+  function moisAnnee(iso) { var d = dateLoc(iso); return d ? MOIS[d.getMonth()] + ' ' + d.getFullYear() : '—'; }
+  function dateLongue(iso) { var d = dateLoc(iso); return d ? d.toLocaleDateString('fr-CA', {day: 'numeric', month: 'long', year: 'numeric'}) : ''; }
+
+  function notesDe(p) { return D.notes.filter(function (n) { return n.employe === p.employe && n.projet === p.projet; }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
+  function avancement(p) {
+    if (p.statut === 'Fait') return 100;
+    var n = notesDe(p)[0];
+    if (n && n.avancement != null && (!p.maj || n.date.slice(0, 10) >= p.maj)) return n.avancement;
+    return p.avancement;
+  }
+  function estProjet(p) { return !p.type || p.type === 'Projet'; }
+  function alerte(p) {
+    if (!estProjet(p)) return '';
+    if (p.statut === 'Fait') return 'Terminé';
+    if (p.statut === 'Abandonné' || !p.echeance) return '';
+    var auj = dateLoc(D.aujourdhui), ech = dateLoc(p.echeance);
+    if (ech < auj) return 'En retard';
+    if ((ech - auj) / 86400000 <= 30) return 'Sous 30 jours';
+    return '';
+  }
+  function alias() { return (D.rh && D.rh.alias) || {}; }
+  function rhNom(n) { return alias()[n] || n; }
+  function nomRoadmap(n) { var a = alias(); var k = Object.keys(a).filter(function (x) { return a[x] === n; })[0]; return k || n; }
+  function personnes() {
+    var s = {};
+    D.projets.forEach(function (p) { s[rhNom(p.employe)] = 1; });
+    if (D.rh) {
+      (D.rh.kpisTous || []).forEach(function (k) { s[k.employe] = 1; });
+      Object.keys(D.rh.assiduite || {}).forEach(function (k) { s[k] = 1; });
+      Object.keys(D.rh.comportement || {}).forEach(function (k) { s[k] = 1; });
+    }
+    return Object.keys(s).filter(function (n) { return n && !estDirection(n); }).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+  }
+  // Direction (Jean-Nicolas, Nina) et personnes non suivies (Vincent, Carol) : jamais affichées comme employés
+  function estDirection(n) { return /^(jean.nic?h?olas|nina|vincent|carol)\b/i.test(String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')); }
+  // Noms affichés des services (les données gardent les noms d'origine)
+  var NOM_SVC = { 'Boutique': 'Performance vendeurs', 'Ventes': 'Service ventes en ligne' };
+  function libSvc(s) { return NOM_SVC[s] || s; }
+  function serviceDe(n) {
+    // Service principal : celui de l'onglet Comportement, sinon celui de la majorité de ses KPIs
+    var c = D.rh && D.rh.comportement && D.rh.comportement[n];
+    if (c && c.service) return c.service;
+    var cpt = {};
+    ((D.rh && D.rh.kpisTous) || []).forEach(function (x) { if (x.employe === n && x.service) cpt[x.service] = (cpt[x.service] || 0) + 1; });
+    return Object.keys(cpt).sort(function (a, b) { return cpt[b] - cpt[a]; })[0] || '';
+  }
+  function ouvrirEmploye(n) { EMP = n; OUVERT = ''; AJOUT = false; document.getElementById('filtre-emp').value = n; dessiner(); window.scrollTo({top: 0, behavior: 'smooth'}); }
+  function visibles() { return D.projets.filter(function (p) { return !EMP || rhNom(p.employe) === EMP; }); }
+  function stats(liste) {
+    var actifs = liste.filter(function (p) { return p.statut !== 'Abandonné' && estProjet(p); });
+    var s = {actifs: actifs.length, faits: 0, retard: 0, bientot: 0, valider: 0, somme: 0};
+    liste.forEach(function (p) { if (!p.valide) s.valider++; });
+    actifs.forEach(function (p) {
+      if (p.statut === 'Fait') s.faits++;
+      s.somme += Number(avancement(p)) || 0;
+      var a = alerte(p); if (a === 'En retard') s.retard++; if (a === 'Sous 30 jours') s.bientot++;
+    });
+    s.pct = s.actifs ? Math.round(s.somme / s.actifs) : 0;
+    return s;
+  }
+
+
+  /* ---------- KPIs ---------- */
+  function kpiEstPct(k) { return /%/.test(k.cible) || /^%|taux|fiabilit|\(%\)|%\)|lendemain|cart d.inventaire|sauv.s vs|m.contents trait|satisfaction des clients|marge par vente|erreurs de planif|ton des r/i.test(k.kpi); }
+  function kpiFmt(v, k) {
+    if (v == null) return '—';
+    if (kpiEstPct(k) && Math.abs(v) <= 1.5) return Math.round(v * 100) + ' %';
+    var c = String(k.cible || '');
+    var argent = /\$/.test(c) || /par heure|\(\$\)|\$ |week-end|profit/i.test(k.kpi);
+    var s = Math.abs(v) >= 100 || argent ? v.toLocaleString('fr-CA', {maximumFractionDigits: 0}) : v.toLocaleString('fr-CA', {maximumFractionDigits: 2});
+    if (/\$\s*\/\s*h/.test(c) || /par heure/i.test(k.kpi)) return s + ' $/h';
+    if (/\$/.test(c) || /\(\$\)|\$ |week-end|profit/i.test(k.kpi)) return s + ' $';
+    return s;
+  }
+  // Dernier résultat disponible (les mois sans valeur sont sautés)
+  function kpiDernier(k) { var l = (k.serie || []).filter(function (p) { return p && p.valeur != null; }); return l.length ? l[l.length - 1] : null; }
+  // Moyenne des mois complets d'une année (revue annuelle) : { mois, valeur, n }
+  /*
+   * Période choisie (fiche employé et tableau par service) :
+   *  ''        = dernier mois complet ;  'YYYY-MM' = un mois ;
+   *  'AN:YYYY' = moyenne de l'année ;    'T1:YYYY' … 'T4:YYYY' = moyenne du trimestre.
+   */
+  var PERIODE = '';
+  function pointPeriode(k, per) {
+    if (!per) return kpiDernier(k);
+    var m = per.match(/^(AN|T[1-4]):(\d{4})$/);
+    if (!m) {
+      var pm = (k.serie || []).filter(function (p) { return p.mois === per; })[0];
+      if (!pm && k.encours && k.encours.mois === per) return { mois: per, valeur: k.encours.valeur, partiel: true };   // mois en cours, à date
+      return pm || null;
+    }
+    var an = m[2], t = m[1] === 'AN' ? 0 : Number(m[1].slice(1));
+    var pts = (k.serie || []).filter(function (p) {
+      if (p.mois.slice(0, 4) !== an || p.valeur == null) return false;
+      return !t || Math.ceil(Number(p.mois.slice(5, 7)) / 3) === t;
+    });
+    if (!pts.length) return null;
+    return { mois: per, valeur: pts.reduce(function (s, p) { return s + p.valeur; }, 0) / pts.length, n: pts.length };
+  }
+  function libellePeriode(per, pt) {
+    if (!per) return pt ? 'Dernier résultat : ' + kpiMois(pt.mois) : '';
+    var m = per.match(/^(AN|T[1-4]):(\d{4})$/);
+    if (!m) return kpiMois(per);
+    return (m[1] === 'AN' ? 'Moyenne ' + m[2] : 'Moyenne ' + m[1] + ' ' + m[2]) + (pt && pt.n ? ' (' + pt.n + ' mois)' : '');
+  }
+  function optionsPeriode(sel, mois) {
+    sel.append(new Option('Dernier mois complet', ''));
+    Array.from(new Set(mois.map(function (m) { return m.slice(0, 4); }))).forEach(function (a) {
+      sel.append(new Option('Moyenne ' + a + ' (revue annuelle)', 'AN:' + a));
+      [4, 3, 2, 1].forEach(function (t) { if (mois.some(function (m) { return m.slice(0, 4) === a && Math.ceil(Number(m.slice(5, 7)) / 3) === t; })) sel.append(new Option('Moyenne T' + t + ' ' + a, 'T' + t + ':' + a)); });
+    });
+    mois.forEach(function (m) { sel.append(new Option(kpiMois(m), m)); });
+  }
+  function kpiMoyenneAn(k, an) {
+    var pts = (k.serie || []).filter(function (p) { return p.mois.slice(0, 4) === an && p.valeur != null; });
+    if (!pts.length) return null;
+    return { mois: an, valeur: pts.reduce(function (t, p) { return t + p.valeur; }, 0) / pts.length, n: pts.length };
+  }
+  function kpiAtteint(k) {
+    var d = kpiDernier(k); if (!d) return null;
+    if (d.partiel || (k.moisPartiel && d.mois === k.moisPartiel)) return null;   // mois en cours : pas encore évalué
+    var m = String(k.cible || '').replace(',', '.').match(/([<>≤≥])?\s*(\d+(?:\.\d+)?)\s*(%)?/);
+    if (!m) return null;
+    var t = Number(m[2]); if (m[3] && kpiEstPct(k)) t = t / 100;
+    var v = d.valeur, op = m[1] || '';
+    if (op === '<') return v < t;
+    if (op === '≤') return v <= t;
+    if (op === '>' || op === '≥') return v >= t;
+    return t === 0 ? v <= 0 : v >= t;
+  }
+  function kpiMois(m) { if (!m) return ''; var a = m.split('-'); var noms = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']; return noms[Number(a[1]) - 1] + ' ' + a[0]; }
+  // Évolution mois par mois (12 derniers mois) : une barre par mois, verte si la cible est atteinte, rouge sinon,
+  // ligne pointillée = cible ; survol = mois, valeur et cible
+  function kpiEvolution(k) {
+    var box = document.createElement('div'); box.className = 'evo';
+    var m = String(k.cible || '').replace(',', '.').match(/([<>≤≥])?\s*(\d+(?:\.\d+)?)\s*(%)?/);
+    var t = m ? Number(m[2]) : null; if (m && m[3] && kpiEstPct(k)) t = t / 100;
+    var vals = k.serie.map(function (p) { return Math.abs(p.valeur); });
+    var max = Math.max.apply(null, vals.concat(t != null ? [Math.abs(t)] : [])) * 1.1 || 1;
+    var zone = document.createElement('div'); zone.className = 'evo-barres';
+    var lettres = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+    k.serie.forEach(function (p) {
+      var col = document.createElement('div'); col.className = 'evo-col';
+      var ok = (k.moisPartiel && p.mois === k.moisPartiel) ? null : kpiAtteint(Object.assign({}, k, { serie: [p], moisPartiel: null }));
+      var b = document.createElement('span'); b.className = 'evo-b ' + (ok === true ? 'ok' : ok === false ? 'ko' : 'na');
+      b.style.height = Math.max(4, Math.abs(p.valeur) / max * 100) + '%';
+      col.title = kpiMois(p.mois) + ' : ' + kpiFmt(p.valeur, k) + (k.cible ? ' · cible ' + k.cible : '') + (ok === true ? ' ✓' : ok === false ? ' ✗' : (k.moisPartiel && p.mois === k.moisPartiel ? ' (mois en cours)' : ''));
+      var l = document.createElement('span'); l.className = 'evo-m'; l.textContent = lettres[Number(p.mois.slice(5, 7)) - 1];
+      col.append(b, l); zone.append(col);
+    });
+    if (t != null) { var ligne = document.createElement('span'); ligne.className = 'evo-cible'; ligne.style.bottom = 'calc(14px + ' + (Math.abs(t) / max) + ' * (100% - 14px))'; zone.append(ligne); }
+    var nOk = k.serie.filter(function (p) { return !(k.moisPartiel && p.mois === k.moisPartiel) && kpiAtteint(Object.assign({}, k, { serie: [p], moisPartiel: null })) === true; }).length;
+    var nEval = k.serie.filter(function (p) { return !(k.moisPartiel && p.mois === k.moisPartiel) && kpiAtteint(Object.assign({}, k, { serie: [p], moisPartiel: null })) !== null; }).length;
+    var leg = document.createElement('div'); leg.className = 'evo-leg';
+    leg.textContent = 'Évolution depuis ' + kpiMois(k.serie[0].mois) + (nEval ? ' · cible atteinte ' + nOk + ' mois sur ' + nEval : '');
+    box.append(zone, leg);
+    return box;
+  }
+  function kpiCarte(k) {
+    var c = document.createElement('div'); c.className = 'kpi';
+    var haut = document.createElement('div'); haut.className = 'kpi-haut';
+    var nom = document.createElement('span'); nom.className = 'kpi-nom'; nom.textContent = k.kpi;
+    var id = document.createElement('span'); id.className = 'kpi-id'; id.textContent = k.id;
+    var droite = document.createElement('span'); droite.className = 'kpi-droite'; droite.append(id);
+    if (k.taches) {
+      var inf = document.createElement('span'); inf.className = 'info'; inf.tabIndex = 0; inf.textContent = 'i';
+      inf.setAttribute('aria-label', 'Comment ce KPI est calculé : ' + k.taches);
+      var bu = document.createElement('span'); bu.className = 'info-bulle'; bu.setAttribute('role', 'tooltip');
+      var bt = document.createElement('b'); bt.textContent = 'Comment il est calculé'; bu.append(bt, document.createElement('br'), k.taches);
+      inf.append(bu); droite.append(inf);
+    }
+    haut.append(nom, droite); c.append(haut);
+    var d = pointPeriode(k, PERIODE), ok = kpiAtteint(Object.assign({}, k, { serie: d ? [d] : [] }));
+    var val = document.createElement('div'); val.className = 'kpi-val' + (ok === true ? ' ok' : ok === false ? ' ko' : ''); val.textContent = d ? kpiFmt(d.valeur, k) : '—';
+    var mois = document.createElement('div'); mois.className = 'kpi-mois'; mois.textContent = d ? libellePeriode(PERIODE, d) + ((d.partiel || (k.moisPartiel && d.mois === k.moisPartiel)) ? ' (mois en cours, à date, pas encore évalué)' : '') : (PERIODE ? 'Pas de résultat sur cette période' : 'Pas encore de résultat importé');
+    var cible = document.createElement('div'); cible.className = 'kpi-cible'; cible.textContent = 'Cible : ' + (k.cible || 'à définir');
+    c.append(val, mois, cible);
+    if (d && !PERIODE) {
+      var an = d.mois.slice(0, 4), moy = kpiMoyenneAn(k, an);
+      if (moy && moy.n > 1) {
+        var okA = kpiAtteint(Object.assign({}, k, { serie: [moy] }));
+        var ma = document.createElement('div'); ma.className = 'kpi-cible';
+        ma.textContent = 'Moyenne ' + an + ' (' + moy.n + ' mois) : ' + kpiFmt(moy.valeur, k) + (okA === true ? ' ✓' : okA === false ? ' ✗' : '');
+        c.append(ma);
+      }
+    }
+    if (ok !== null) { var e = document.createElement('span'); e.className = 'kpi-etat ' + (ok ? 'ok' : 'ko'); e.textContent = ok ? 'Cible atteinte' : 'Cible non atteinte'; c.append(e); }
+    if (k.employe && d) {
+      var vd = el('button', 'voir-detail', 'Voir le détail'); vd.type = 'button';
+      vd.addEventListener('click', function () { ouvrirDetail(k, d); });
+      c.append(vd);
+    }
+    if (k.serie && k.serie.length > 1) c.append(kpiEvolution(k));
+    return c;
+  }
+  // Fenêtre « Voir le détail » : lignes de Base RH derrière le chiffre (commandes, leads, courriels…)
+  function moisDuPoint(d) {
+    var m = String(PERIODE || '').match(/^(AN|T[1-4]):(\d{4})$/);
+    if (!m) return [d.mois];
+    var t = m[1] === 'AN' ? 0 : Number(m[1].slice(1)), l = [];
+    for (var x = 1; x <= 12; x++) if (!t || Math.ceil(x / 3) === t) l.push(m[2] + '-' + (x < 10 ? '0' : '') + x);
+    return l;
+  }
+  function ouvrirDetail(k, d) {
+    var fond = el('div', 'detail-fond'), boite = el('div', 'detail-boite');
+    boite.setAttribute('role', 'dialog'); boite.setAttribute('aria-modal', 'true');
+    var tete = el('div', 'detail-tete'), fermer = el('button', 'detail-fermer', '×');
+    fermer.type = 'button'; fermer.setAttribute('aria-label', 'Fermer');
+    tete.append(el('div', null, ''), fermer);
+    tete.firstChild.append(el('h3', null, k.kpi), el('p', 'muet', k.employe + ' · ' + libellePeriode(PERIODE, d) + ' · valeur ' + kpiFmt(d.valeur, k)));
+    var corps = el('div', 'detail-corps'); corps.append(el('p', 'muet', 'Chargement du détail…'));
+    boite.append(tete, corps); fond.append(boite); document.body.append(fond);
+    function fin() { fond.remove(); document.removeEventListener('keydown', esc); }
+    function esc(e) { if (e.key === 'Escape') fin(); }
+    fermer.addEventListener('click', fin); fond.addEventListener('click', function (e) { if (e.target === fond) fin(); });
+    document.addEventListener('keydown', esc); fermer.focus();
+    google.script.run.withSuccessHandler(function (r) {
+      corps.replaceChildren();
+      if (!r.lignes || !r.lignes.length) { corps.append(el('p', 'muet', r.note || 'Aucune ligne pour cette période.')); return; }
+      var res = r.total + ' ligne' + (r.total > 1 ? 's' : '');
+      Object.keys(r.sommes || {}).forEach(function (c) { res += ' · total ' + c.replace(' ($)', '') + ' : ' + Math.round(r.sommes[c]).toLocaleString('fr-CA') + ' $'; });
+      corps.append(el('p', 'detail-resume', res + ' · source : onglet « ' + r.onglet + ' » de Base RH'));
+      var zone = el('div', 'detail-table'), t = el('table'), th = el('thead'), tr = el('tr');
+      r.colonnes.forEach(function (c) { tr.append(el('th', null, c)); }); th.append(tr); t.append(th);
+      var tb = el('tbody');
+      r.lignes.forEach(function (l) { var x = el('tr'); l.forEach(function (v) { var td = el('td', typeof v === 'number' ? 'num' : null, typeof v === 'number' ? v.toLocaleString('fr-CA') : v); x.append(td); }); tb.append(x); });
+      t.append(tb); zone.append(t); corps.append(zone);
+      if (r.note) corps.append(el('p', 'muet', r.note));
+    }).withFailureHandler(function (e) { corps.replaceChildren(el('p', 'kpi-alerte', e.message || 'Détail indisponible.')); })
+      .detailKpi(JETON, k.employe, k.id, k.kpi, moisDuPoint(d));
+  }
+  function kpiBloc(liste) {
+    var frag = document.createDocumentFragment();
+    ['Évaluation', 'Pilotage'].forEach(function (niv) {
+      var items = liste.filter(function (k) { return (k.niveau || 'Évaluation') === niv; });
+      if (!items.length) return;
+      var t = document.createElement('div'); t.className = 'kpi-groupe'; t.textContent = niv === 'Évaluation' ? 'KPIs d’évaluation' : 'Indicateurs de pilotage';
+      var g = document.createElement('div'); g.className = 'kpis';
+      items.forEach(function (k) { g.append(kpiCarte(k)); });
+      frag.append(t, g);
+    });
+    return frag;
+  }
+
+  function kpisDe(n) { return (D.kpis && D.kpis[n]) || []; }
+  function kpiScore(n) {
+    var ev = kpisDe(n).filter(function (k) { return (k.niveau || 'Évaluation') === 'Évaluation'; });
+    var mesures = ev.filter(function (k) { return kpiAtteint(k) !== null; });
+    return { total: mesures.length, atteints: mesures.filter(function (k) { return kpiAtteint(k); }).length };
+  }
+
+  /* ---------- Fiche RH (KPIs, assiduité, comportement, journal) ---------- */
+  function rhKpis(nomRH) { return ((D.rh && D.rh.kpisTous) || []).filter(function (k) { return k.employe === nomRH; }); }
+  function mesure(val, nom, ko, exemples) {
+    var d = el('div'); d.append(el('div', 'mesure-v' + (ko ? ' ko' : ''), val), el('div', 'mesure-n', nom));
+    if (exemples && exemples.length) {
+      // Bulle de détail : au survol, au focus clavier ou au clic (le clic la garde ouverte)
+      d.className = 'avec-exemples'; d.tabIndex = 0;
+      var b = el('div', 'bulle'), ul = el('ul');
+      exemples.forEach(function (t) { ul.append(el('li', null, t)); });
+      b.append(el('b', null, 'Détail (' + exemples.length + ')'), ul); d.append(b);
+      d.addEventListener('click', function () { d.classList.toggle('ouverte'); });
+    }
+    return d;
+  }
+  // Exemples d'incidents d'assiduité pour la bulle au survol
+  function exemplesAssiduite(a, types) {
+    var ex = (a && a.exemples) || {}, res = [];
+    types.forEach(function (t) { (ex[t] || []).forEach(function (x) { res.push({ t: t, x: x }); }); });
+    res.sort(function (p, q) { return q.x.date.localeCompare(p.x.date); });
+    return res.slice(0, 30).map(function (r) {
+      var x = r.x, txt = dateLongue(x.date) + ' : ';
+      if (r.t === 'Quart sans pointage') txt += 'quart de ' + x.quart + ', aucun pointage';
+      else if (r.t === 'Sortie non pointée') txt += 'quart ' + x.quart + ', entrée pointée mais aucune sortie';
+      else if (r.t === 'Départ après la fin du quart' || r.t === 'Départ avant la fin du quart') {
+        var h = Math.abs(x.ecart || 0), dur = h >= 60 ? Math.floor(h / 60) + ' h ' + ('0' + (h % 60)).slice(-2) : h + ' min';
+        txt += 'quart ' + x.quart + ', sortie pointée à ' + x.pointe + ' (' + dur + (x.ecart > 0 ? ' après la fin)' : ' avant la fin)');
+      }
+      else if (r.t === 'Absence imprévue') txt += 'absence non planifiée' + (x.precision ? ' (' + x.precision + ')' : '');
+      else txt += (r.t === 'Arrivée trop en avance' ? 'arrivée trop tôt, ' : '') + 'quart ' + x.quart + ', pointé ' + x.pointe + (x.ecart != null ? ' (' + (x.ecart > 0 ? '+' : '') + x.ecart + ' min)' : '');
+      return txt;
+    });
+  }
+  function nb(v) { return v == null ? '—' : String(Math.round(v * 10) / 10).replace('.', ','); }
+  // Ajoute à un élément une bulle de détail (survol, focus clavier, clic pour la garder ouverte)
+  function avecBulle(elm, titre, lignes) {
+    if (!lignes || !lignes.length) return elm;
+    elm.classList.add('avec-exemples'); elm.tabIndex = 0; elm.removeAttribute('title');
+    var b = el('div', 'bulle bulle-detail'), ul = el('ul');
+    b.append(el('b', null, titre), ul);
+    lignes.forEach(function (t) {
+      if (t && t.sep) { ul = el('ul'); b.append(el('b', 'bulle-sous', t.sep), ul); }
+      else ul.append(el('li', null, t));
+    });
+    elm.append(b);
+    // Position fixe calculée à l'affichage : la bulle n'est jamais coupée par un tableau qui défile
+    function placer() {
+      var r = elm.getBoundingClientRect(), w = Math.min(360, window.innerWidth * 0.8);
+      b.style.position = 'fixed'; b.style.width = w + 'px'; b.style.right = 'auto'; b.style.transform = 'none';
+      b.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+      var bas = window.innerHeight - r.bottom;
+      if (bas < 300 && r.top > bas) { b.style.top = 'auto'; b.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
+      else { b.style.bottom = 'auto'; b.style.top = (r.bottom + 6) + 'px'; }
+    }
+    elm.__placer = placer;
+    elm.addEventListener('mouseenter', placer); elm.addEventListener('focus', placer);
+    elm.addEventListener('click', function (e) { e.stopPropagation(); });   // survol seulement : rien ne reste affiché
+    if (!window.__bulleScroll) {
+      window.__bulleScroll = true;
+      // Quand la page défile, la bulle ouverte suit sa case (sinon elle resterait figée au milieu de l'écran)
+      window.addEventListener('scroll', function () {
+        document.querySelectorAll('.avec-exemples.ouverte').forEach(function (x) { x.classList.remove('ouverte'); });
+        var act = document.activeElement;
+        if (act && act.classList && act.classList.contains('avec-exemples') && !act.matches(':hover')) act.blur();
+        document.querySelectorAll('.avec-exemples:hover').forEach(function (x) { if (x.__placer) x.__placer(); });
+      }, { passive: true });
+    }
+    return elm;
+  }
+  // Note d'assiduité : 100 − pénalités (retards, absences non justifiées, départs avant / après la fin du quart)
+  function noteAssiduite(a) {
+    var P = D.param || {};
+    var x = { ret: a['Retards'] || 0, abs: a['Absences non justifiées'] || 0,
+              dav: a['Départ avant la fin du quart'] || 0, dap: a['Départ après la fin du quart'] || 0,
+              pRet: P.retard != null ? P.retard : 5, pAbs: P.absence != null ? P.absence : 15,
+              pDav: P.departAvant != null ? P.departAvant : 5, pDap: P.departApres != null ? P.departApres : 5 };
+    x.incidents = x.ret + x.abs + x.dav + x.dap;
+    x.quarts = a.quarts || 0;
+    // Note = part des quarts sans incident (décision de Nina, déc. 2026) ; sans nombre de quarts : ancienne formule à points
+    x.note = x.quarts ? Math.max(0, 100 * (1 - x.incidents / x.quarts)) : Math.max(0, 100 - x.pRet * x.ret - x.pAbs * x.abs - x.pDav * x.dav - x.pDap * x.dap);
+    x.texte = x.incidents + ' incident(s) sur ' + (x.quarts || '?') + ' quarts : ' + x.ret + ' retard(s), ' + x.abs + ' absence(s) non justifiée(s), ' + (x.dav + x.dap) + ' départ(s) hors horaire';
+    return x;
+  }
+  // Détail de l'assiduité : calcul de la note puis chaque incident
+  function detailAssiduite(a) {
+    if (!a) return [];
+    var n = noteAssiduite(a), ret = n.ret, abs = n.abs;
+    var l = ['Période : du ' + dateLongue(a.du) + ' au ' + dateLongue(a.au),
+             n.quarts
+               ? 'Note = quarts sans incident ÷ quarts travaillés : 1 − ' + n.incidents + ' incident(s) ÷ ' + n.quarts + ' quarts = ' + Math.round(n.note) + ' / 100' +
+                 ' (incidents : ' + ret + ' retard(s) dont arrivées trop en avance, ' + abs + ' absence(s) non justifiée(s), ' + n.dav + ' départ(s) avant la fin, ' + n.dap + ' départ(s) après la fin)'
+               : 'Note : 100 − ' + n.pRet + ' × ' + ret + ' retard(s) − ' + n.pAbs + ' × ' + abs + ' absence(s) non justifiée(s) − ' + n.pDav + ' × ' + n.dav + ' départ(s) avant la fin du quart − ' + n.pDap + ' × ' + n.dap + ' départ(s) après la fin du quart = ' + Math.round(n.note) + ' / 100',
+             n.quarts ? 'Quarts : ' + n.quarts + ' (heures planifiées ÷ ' + nb(a.dureeQuart) + ' h par quart en moyenne, plus les quarts prévus au calendrier depuis le ' + dateLongue(a.au) + ')' : '',
+             'Départs comptés depuis le ' + (a.departsDepuis ? dateLongue(a.departsDepuis) : '2 décembre 2026') + ' (registre de pointage, plus de 15 min d’écart avec la fin du quart prévue)',
+             a.registreAu ? 'Retards du ' + dateLongue(a.registreDepuis) + ' au ' + dateLongue(a.registreAu) + ' : lus dans le registre de pointage (le rapport Agendrix des entrées de temps s’arrête au ' + dateLongue(a.au) + ')' : '',
+             'Heures réalisées : ' + Math.round(a['Heures réalisées'] || 0) + ' h sur ' + Math.round(a['Heures planifiées'] || 0) + ' h planifiées'].filter(function (x) { return x !== ''; });
+    if (a['Absences imprévues (jours)']) l.push('Absences imprévues : ' + nb(a['Absences imprévues (jours)']) + ' jour(s) (non pénalisées)');
+    var ex = exemplesAssiduite(a, ['Retard', 'Arrivée trop en avance', 'Quart sans pointage', 'Absence imprévue']);
+    if (ex.length) { l.push({ sep: 'Incidents (les plus récents d’abord)' }); l = l.concat(ex); }
+    else if (!ret && !abs) l.push('Aucun retard ni absence non justifiée.');
+    var exD = exemplesAssiduite(a, ['Départ avant la fin du quart', 'Départ après la fin du quart']);
+    if (exD.length) { l.push({ sep: 'Départs hors horaire' }); l = l.concat(exD); }
+    return l;
+  }
+  // Détail du comportement : notes du trimestre, commentaire et faits du journal par critère
+  function detailComportement(nomRH, co) {
+    var l = [];
+    if (co && co.nb) {
+      l.push(co.trimestre + (co.evaluateur ? ', évalué par ' + co.evaluateur : '') + (co.moyenne != null ? ' · moyenne ' + nb(co.moyenne) + ' / 5' : ''));
+      Object.keys(co.notes || {}).forEach(function (k) { l.push(k + ' : ' + nb(co.notes[k]) + ' / 5'); });
+      if (co.commentaire) l.push('Commentaire : ' + co.commentaire);
+    } else l.push(co ? 'Pas encore évalué pour ' + co.trimestre + '.' : 'Aucune évaluation.');
+    var faits = lignesParCritere(nomRH, co && co.debut);
+    if (faits.length) l = l.concat(faits); else l.push('Aucun fait noté ce trimestre.');
+    return l;
+  }
+  // Faits du journal rangés par critère (Fiabilité, Communication…), puis « Sans critère » ; dans chaque critère, les plus récents d'abord
+  var ORDRE_CRIT = ['Fiabilité', 'Communication', "Esprit d'équipe", 'Respect des processus', 'Initiative'];
+  function faitsParCritere(nomRH, depuis, type) {
+    var jo = D.rh && D.rh.journal && D.rh.journal[nomRH], g = {};
+    ((jo && jo.faits) || []).forEach(function (f) {
+      if (depuis && f.date < depuis) return;
+      if (type && f.type !== type) return;
+      var k = ORDRE_CRIT.indexOf(f.critere) >= 0 ? f.critere : 'Sans critère';
+      (g[k] = g[k] || []).push(f);
+    });
+    return g;
+  }
+  // Même chose, en lignes pour une bulle : un intertitre par critère
+  function lignesParCritere(nomRH, depuis, type) {
+    var g = faitsParCritere(nomRH, depuis, type), l = [];
+    ORDRE_CRIT.concat(['Sans critère']).forEach(function (k) {
+      if (!g[k]) return;
+      l.push({ sep: k + ' (' + g[k].length + ')' });
+      g[k].forEach(function (f) { l.push(dateLongue(f.date) + ' · ' + f.type + ' : ' + (f.description || '(sans description)') + (f.par ? ' — ' + f.par : '')); });
+    });
+    return l;
+  }
+  // Faits du journal en toutes lettres (les plus récents d'abord), filtrés par type si donné
+  function faitsJournal(nomRH, type) {
+    var jo = D.rh && D.rh.journal && D.rh.journal[nomRH];
+    return ((jo && jo.faits) || []).filter(function (f) { return !type || f.type === type; }).map(function (f) {
+      return dateLongue(f.date) + ' · ' + f.type + (f.critere ? ' · ' + f.critere : '') + ' : ' + (f.description || '(sans description)') + (f.par ? ' — ' + f.par : '');
+    });
+  }
+  // Détail des KPIs d'évaluation : atteint ou non sur la période
+  function detailKpis(nomRH) {
+    return rhKpis(nomRH).filter(function (k) { return (k.niveau || 'Évaluation') === 'Évaluation'; }).map(function (k) {
+      var pt = pointPeriode(k, PERIODE); if (!pt) return null;
+      var ok = kpiAtteint(Object.assign({}, k, { serie: [pt] }));
+      return (ok ? '✓ ' : '✗ ') + k.kpi + ' : ' + nb(pt.valeur) + (k.cible ? ' (cible ' + k.cible + ')' : '');
+    }).filter(Boolean);
+  }
+
+  /* ---------- Administration (cibles, employés, comptes Shopify, paramètres) ---------- */
+  var MODE_ADMIN = false, ADM = null, ONGLET_ADM = 'Affectation KPI', FILTRE_ADM = '';
+  function pageAdmin(c) {
+    c.append(el('h2', null, 'Administration'), el('p', 'aide', 'Les changements sont écrits directement dans Base RH. Les salaires et taux horaires du Registre ne sont jamais affichés ici.'));
+    if (!ADM) {
+      c.append(el('p', 'chargement', 'Chargement…'));
+      google.script.run.withSuccessHandler(function (d) { ADM = d; dessiner(); })
+        .withFailureHandler(function (e) { c.replaceChildren(el('p', 'kpi-alerte', e.message || 'Chargement impossible.')); }).adminCharger(JETON);
+      return;
+    }
+    var onglets = [['Affectation KPI', 'Cibles et KPIs'], ['Registre', 'Employés'], ['Comptes Shopify', 'Comptes Shopify'], ['Paramètres', 'Paramètres']];
+    var barre = el('div', 'services');
+    onglets.forEach(function (o) {
+      var b = el('button', null, o[1]); b.type = 'button'; b.setAttribute('aria-pressed', o[0] === ONGLET_ADM ? 'true' : 'false');
+      b.addEventListener('click', function () { ONGLET_ADM = o[0]; FILTRE_ADM = ''; dessiner(); });
+      barre.append(b);
+    });
+    c.append(barre);
+    var data = ADM[ONGLET_ADM];
+    if (ONGLET_ADM === 'Affectation KPI') adminAffectation(c, data);
+    else if (ONGLET_ADM === 'Registre') adminRegistre(c, data);
+    else if (ONGLET_ADM === 'Comptes Shopify') adminComptes(c, data);
+    else adminParametres(c, data);
+  }
+  function admEnvoyer(fn, args, bouton, msg) {
+    bouton.disabled = true; msg.className = 'message'; msg.textContent = 'Enregistrement…';
+    var run = google.script.run.withSuccessHandler(function () {
+      msg.className = 'message ok'; msg.textContent = 'Enregistré'; bouton.disabled = false;
+      google.script.run.withSuccessHandler(function (d) { ADM = d; }).adminCharger(JETON);
+    }).withFailureHandler(function (e) { bouton.disabled = false; msg.className = 'message erreur'; msg.textContent = e.message || 'Non enregistré.'; });
+    run[fn].apply(run, [JETON].concat(args));
+  }
+  function champ(type, valeur, options) {
+    var e;
+    if (options) { e = el('select'); options.forEach(function (o) { e.append(new Option(o, o)); }); if (valeur && options.indexOf(valeur) < 0) e.append(new Option(valeur, valeur)); e.value = valeur || options[0]; }
+    else { e = el('input'); e.type = type || 'text'; e.value = valeur || ''; }
+    e.style.cssText = 'width:100%;border:1px solid var(--trait);border-radius:8px;padding:5px 7px;background:var(--fond);font-size:13px';
+    return e;
+  }
+  function tableAdmin(entetes) {
+    var zone = el('div', 'table-zone'), t = el('table', 'admin'), th = el('thead'), tr = el('tr');
+    entetes.forEach(function (h) { var x = el('th', null, h); x.scope = 'col'; tr.append(x); });
+    th.append(tr); t.append(th); var tb = el('tbody'); t.append(tb); zone.append(t);
+    return { zone: zone, corps: tb };
+  }
+  function adminAffectation(c, data) {
+    var gens = Array.from(new Set(data.lignes.map(function (l) { return l.valeurs['Employé']; }))).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+    var catalogue = {}; data.lignes.forEach(function (l) { catalogue[l.valeurs['KPI ID']] = l.valeurs['KPI']; });
+    var f = el('div', 'filtre'); var sel = el('select'); sel.append(new Option('Tous les employés', ''));
+    gens.forEach(function (n) { sel.append(new Option(n, n)); }); sel.value = FILTRE_ADM;
+    sel.addEventListener('change', function () { FILTRE_ADM = sel.value; dessiner(); });
+    f.append(el('span', 'muet', 'Employé'), sel); c.append(f);
+    var t = tableAdmin(['Employé', 'KPI', 'Cible', 'Niveau', 'Statut', 'Service', '']);
+    data.lignes.filter(function (l) { return !FILTRE_ADM || l.valeurs['Employé'] === FILTRE_ADM; }).forEach(function (l) {
+      var v = l.valeurs, tr = el('tr');
+      var cCib = champ('text', v['Cible']), cNiv = champ(null, v['Niveau'], ['Évaluation', 'Pilotage']),
+          cSta = champ(null, v['Statut de la cible'], ['Fixée', 'À définir', 'Provisoire']), cSer = champ('text', v['Service']);
+      var k = el('td'); k.append(el('div', null, v['KPI']), el('span', 'muet', v['KPI ID']));
+      var act = el('td'); var ok = el('button', 'principal', 'Enregistrer'); ok.type = 'button'; var sup = el('button', 'bouton', 'Supprimer'); sup.type = 'button'; var msg = el('span', 'message');
+      ok.addEventListener('click', function () { admEnvoyer('adminModifier', ['Affectation KPI', l.ligne, [v['Employé'], v['KPI ID']], { 'Cible': cCib.value, 'Niveau': cNiv.value, 'Statut de la cible': cSta.value, 'Service': cSer.value, 'Origine de la cible': 'Modifiée dans l’application (' + D.aujourdhui + ')' }], ok, msg); });
+      sup.addEventListener('click', function () {
+        if (!window.confirm('Retirer ' + v['KPI'] + ' à ' + v['Employé'] + ' ?')) return;
+        admEnvoyer('adminSupprimer', ['Affectation KPI', l.ligne, [v['Employé'], v['KPI ID']]], sup, msg);
+        setTimeout(function () { ADM = null; dessiner(); }, 2500);
+      });
+      act.append(ok, ' ', sup, el('br'), msg);
+      [el('td', null, v['Employé']), k].forEach(function (x) { tr.append(x); });
+      [cCib, cNiv, cSta, cSer].forEach(function (x) { var td = el('td'); td.append(x); tr.append(td); });
+      tr.append(act); t.corps.append(tr);
+    });
+    c.append(t.zone);
+    // Ajout
+    var fa = el('div', 'formulaire'); fa.style.cssText = 'margin-top:16px;max-width:720px;background:var(--carte);border:1px solid var(--trait);border-radius:14px;padding:16px';
+    fa.append(el('h3', null, 'Ajouter un KPI à un employé'));
+    var aEmp = champ(null, FILTRE_ADM || gens[0], gens.concat(((ADM['Registre'] || {}).lignes || []).map(function (l) { return l.valeurs['Employé']; }).filter(function (n) { return gens.indexOf(n) < 0; })));
+    var ids = Object.keys(catalogue).sort(); var aKpi = champ(null, ids[0], ids.map(function (i) { return i + ' — ' + catalogue[i]; }));
+    var aCib = champ('text', ''), aNiv = champ(null, 'Évaluation', ['Évaluation', 'Pilotage']), aSer = champ('text', serviceDe(FILTRE_ADM) || '');
+    [['Employé', aEmp], ['KPI', aKpi], ['Cible (ex. 60 %, < 5 h, 600 $/h)', aCib], ['Niveau', aNiv], ['Service', aSer]].forEach(function (x) { fa.append(el('label', null, x[0]), x[1]); });
+    var bA = el('button', 'principal', 'Ajouter'); bA.type = 'button'; var mA = el('span', 'message');
+    bA.addEventListener('click', function () {
+      var id = aKpi.value.split(' — ')[0];
+      admEnvoyer('adminAjouter', ['Affectation KPI', { 'Employé': aEmp.value, 'Service': aSer.value, 'KPI ID': id, 'KPI': catalogue[id] || '', 'Cible': aCib.value,
+        'Origine de la cible': 'Ajouté dans l’application (' + D.aujourdhui + ')', 'Statut de la cible': aCib.value ? 'Fixée' : 'À définir', 'Niveau': aNiv.value }], bA, mA);
+      setTimeout(function () { ADM = null; dessiner(); }, 2500);
+    });
+    var aa = el('div', 'actions'); aa.append(bA, mA); fa.append(aa); c.append(fa);
+    c.append(el('p', 'aide', 'Les KPIs affichés dans le tableau de bord sont relus aussitôt (bouton Actualiser). Un KPI d’un nouveau type, jamais calculé, n’aura pas de résultat tant qu’aucun script ne le produit.'));
+  }
+  function adminRegistre(c, data) {
+    var t = tableAdmin(['Employé', 'Service', 'Poste', 'Statut', 'Arrivée', 'Départ', 'Courriel pro', 'Nom complet (Agendrix)', '']);
+    data.lignes.forEach(function (l) {
+      var v = l.valeurs, tr = el('tr');
+      var ch = { 'Service': champ('text', v['Service']), 'Poste': champ('text', v['Poste']), 'Statut': champ(null, v['Statut'], ['Actif', 'Parti', 'Absente', 'Absent']),
+        "Date d'arrivée": champ('date', v["Date d'arrivée"]), 'Date de départ': champ('date', v['Date de départ']), 'Courriel pro': champ('email', v['Courriel pro']),
+        'Nom complet (Agendrix)': champ('text', v['Nom complet (Agendrix)']) };
+      tr.append(el('td', null, v['Employé']));
+      Object.keys(ch).forEach(function (k) { var td = el('td'); td.append(ch[k]); tr.append(td); });
+      var act = el('td'), ok = el('button', 'principal', 'Enregistrer'), msg = el('span', 'message'); ok.type = 'button';
+      ok.addEventListener('click', function () { var vals = {}; Object.keys(ch).forEach(function (k) { vals[k] = ch[k].value; }); admEnvoyer('adminModifier', ['Registre', l.ligne, [v['Employé']], vals], ok, msg); });
+      act.append(ok, el('br'), msg); tr.append(act); t.corps.append(tr);
+    });
+    c.append(t.zone);
+    c.append(el('p', 'aide', 'Départ : mets le statut « Parti » et la date de départ, puis retire ses KPIs dans « Cibles et KPIs » pour qu’elle ne soit plus évaluée.'));
+    var fa = el('div', 'formulaire'); fa.style.cssText = 'margin-top:16px;max-width:720px;background:var(--carte);border:1px solid var(--trait);border-radius:14px;padding:16px';
+    fa.append(el('h3', null, 'Ajouter un employé'));
+    var nv = { 'Employé': champ('text', ''), 'Service': champ('text', ''), 'Poste': champ('text', ''), "Date d'arrivée": champ('date', D.aujourdhui), 'Courriel pro': champ('email', ''), 'Nom complet (Agendrix)': champ('text', '') };
+    Object.keys(nv).forEach(function (k) { fa.append(el('label', null, k + (k === 'Nom complet (Agendrix)' ? ' — exactement comme dans Agendrix (prénom nom)' : '')), nv[k]); });
+    var bA = el('button', 'principal', 'Ajouter'); bA.type = 'button'; var mA = el('span', 'message');
+    bA.addEventListener('click', function () { var vals = {}; Object.keys(nv).forEach(function (k) { vals[k] = nv[k].value; }); admEnvoyer('adminAjouter', ['Registre', vals], bA, mA); setTimeout(function () { ADM = null; dessiner(); }, 2500); });
+    var aa = el('div', 'actions'); aa.append(bA, mA); fa.append(aa); c.append(fa);
+    c.append(el('p', 'aide', 'Le taux horaire et le salaire d’un nouvel employé se saisissent directement dans le Registre de Base RH (jamais dans l’application).'));
+  }
+  function adminComptes(c, data) {
+    c.append(el('p', 'aide', 'Chaque compte Shopify (caisse ou administration) doit être relié à une personne : écris son nom tel qu’il est dans le Registre, « Ignorer », ou un partage (ex. « Boris 70 % / David Semaan 30 % »). Les comptes sans nom sont en haut.'));
+    var t = tableAdmin(['ID Shopify', 'Personne', 'Commandes', 'Dernière', 'Canal', 'Exemple', '']);
+    data.lignes.slice().sort(function (a, b) { return (a.valeurs['Employé(s)'] ? 1 : 0) - (b.valeurs['Employé(s)'] ? 1 : 0); }).forEach(function (l) {
+      var v = l.valeurs, tr = el('tr'); var cn = champ('text', v['Employé(s)']);
+      if (!v['Employé(s)']) tr.style.background = '#FBF1E0';
+      tr.append(el('td', 'num', v['ID employé Shopify'])); var td = el('td'); td.append(cn); tr.append(td);
+      tr.append(el('td', 'num', v['Nombre de commandes']), el('td', 'num', v['Dernière commande']), el('td', null, v['Canal']), el('td', null, v['Exemple de commande']));
+      var act = el('td'), ok = el('button', 'principal', 'Enregistrer'), msg = el('span', 'message'); ok.type = 'button';
+      ok.addEventListener('click', function () { admEnvoyer('adminModifier', ['Comptes Shopify', l.ligne, [v['ID employé Shopify']], { 'Employé(s)': cn.value }], ok, msg); });
+      act.append(ok, el('br'), msg); tr.append(act); t.corps.append(tr);
+    });
+    c.append(t.zone, el('p', 'aide', 'Le changement compte au prochain calcul Shopify (chaque matin à 5 h, ou en relançant l’historique).'));
+  }
+  function adminParametres(c, data) {
+    var t = tableAdmin(['Paramètre', 'Valeur', 'Note', '']);
+    data.lignes.filter(function (l) { return l.valeurs['Paramètre'] !== 'Paramètre'; }).forEach(function (l) {
+      var v = l.valeurs, tr = el('tr'); var cv = champ('text', v['Valeur']);
+      var calcule = /^Total/i.test(v['Paramètre']);
+      tr.append(el('td', null, v['Paramètre'])); var td = el('td'); td.append(calcule ? el('b', null, v['Valeur']) : cv); tr.append(td); tr.append(el('td', 'muet', v['Note']));
+      if (calcule) { tr.append(el('td', 'muet', 'calculé')); t.corps.append(tr); return; }
+      var act = el('td'), ok = el('button', 'principal', 'Enregistrer'), msg = el('span', 'message'); ok.type = 'button';
+      ok.addEventListener('click', function () { admEnvoyer('adminModifier', ['Paramètres', l.ligne, [v['Paramètre']], { 'Valeur': cv.value }], ok, msg); });
+      act.append(ok, el('br'), msg); tr.append(act); t.corps.append(tr);
+    });
+    c.append(t.zone);
+  }
+
+  /* ---------- Notes et retours écrits par les employés ---------- */
+  function retourItem(r, avecAuteur) {
+    var li = el('li'), h = el('div', 'h-haut');
+    var g = el('span');
+    if (avecAuteur) { var b = el('button', 'lien', r.employe); b.type = 'button'; b.addEventListener('click', function () { ouvrirEmploye(rhNom(r.employe)); }); g.append(b, ' · '); }
+    g.append(dateLongue(r.date) + ' · ' + r.type + (r.concerne ? ' · concerne ' + r.concerne : ''));
+    var lab = el('label', 'lu'); var cb = el('input'); cb.type = 'checkbox'; cb.checked = !!r.lu;
+    cb.addEventListener('change', function () {
+      var nv = cb.checked; r.lu = nv; dessiner();
+      google.script.run.withFailureHandler(function (er) { r.lu = !nv; dessiner(); alert(er.message || 'Non enregistré.'); }).marquerRetourLu(JETON, r.ligne, nv);
+    });
+    lab.append(cb, ' Lu');
+    h.append(g, lab); li.append(h, el('div', 'h-txt', r.message));
+    if (!r.lu) li.className = 'non-lu';
+    return li;
+  }
+  function memePersonne(nom, n) { return nom && (nom === n || rhNom(nom) === n || nom === nomRoadmap(n)); }
+  function concerne(r, n) {
+    var c = String(r.concerne || '').toLowerCase(), p = String(n || '').toLowerCase(), q = String(nomRoadmap(n) || '').toLowerCase();
+    return !!c && (c === p || c === q || (q && c.indexOf(q) === 0) || (p && p.indexOf(c) === 0 && c.length > 2));
+  }
+  function blocRetoursEmploye(n) {
+    var tous = D.retours || [];
+    var ecrits = tous.filter(function (r) { return memePersonne(r.employe, n); });
+    var sur = tous.filter(function (r) { return !memePersonne(r.employe, n) && concerne(r, n); });
+    var sec = el('section');
+    sec.append(el('h3', 'titre-bloc', 'Notes et retours'), el('p', 'aide', 'Ce que ' + n + ' a écrit depuis sa page, et les retours de ses collègues qui le ou la concernent. Coche « Lu » une fois traité.'));
+    var g = el('div', 'deux');
+    var c1 = el('div', 'carte'); c1.append(el('h2', null, 'Écrits par ' + n));
+    if (!ecrits.length) c1.append(el('p', 'vide', 'Rien pour l’instant.')); else { var u1 = el('ul', 'historique retours-dir'); ecrits.forEach(function (r) { u1.append(retourItem(r, false)); }); c1.append(u1); }
+    var c2 = el('div', 'carte'); c2.append(el('h2', null, 'Retours de collègues sur ' + n));
+    if (!sur.length) c2.append(el('p', 'vide', 'Aucun.')); else { var u2 = el('ul', 'historique retours-dir'); sur.forEach(function (r) { u2.append(retourItem(r, true)); }); c2.append(u2); }
+    g.append(c1, c2); sec.append(g);
+    return sec;
+  }
+  function blocRetoursEquipe() {
+    var tous = D.retours || [], nonLus = tous.filter(function (r) { return !r.lu; });
+    var sec = el('section');
+    sec.append(el('h2', null, 'Notes et retours des employés' + (nonLus.length ? ' (' + nonLus.length + ' non lu' + (nonLus.length > 1 ? 's' : '') + ')' : '')),
+      el('p', 'aide', 'Écrits par les employés depuis leur page. Les non lus d’abord ; coche « Lu » une fois traité.'));
+    if (!tous.length) { sec.append(el('p', 'vide', 'Aucun message pour l’instant.')); return sec; }
+    var liste = nonLus.concat(tous.filter(function (r) { return r.lu; }).slice(0, Math.max(0, 8 - nonLus.length)));
+    var c = el('div', 'carte'), ul = el('ul', 'historique retours-dir');
+    liste.forEach(function (r) { ul.append(retourItem(r, true)); });
+    c.append(ul); sec.append(c);
+    return sec;
+  }
+
+  /* ---------- Saisie directe : journal et comportement (écrit dans Base RH) ---------- */
+  function trimestreCourant() { var d = new Date(); return 'T' + (Math.floor(d.getMonth() / 3) + 1) + ' ' + d.getFullYear(); }
+  function formJournal(nomRH) {
+    var det = el('details', 'saisie'); det.append(el('summary', null, '+ Noter un fait'));
+    var f = el('div', 'formulaire');
+    var iD = el('input'); iD.type = 'date'; iD.value = D.aujourdhui;
+    var iT = el('select'); ['Positif', 'À améliorer', 'Discipline'].forEach(function (t) { iT.append(new Option(t, t)); });
+    var iX = el('textarea'); iX.rows = 3; iX.placeholder = 'Ce qui s’est passé, en une ou deux phrases';
+    var iC = el('select'); iC.append(new Option('— Non classé —', ''));
+    ['Fiabilité', 'Communication', "Esprit d'équipe", 'Respect des processus', 'Initiative'].forEach(function (c) { iC.append(new Option(c, c)); });
+    var deux = el('div', 'deux-champs'); var b1 = el('div'), b2 = el('div');
+    b1.append(el('label', null, 'Date'), iD); b2.append(el('label', null, 'Type'), iT); deux.append(b1, b2);
+    var act = el('div', 'actions'); var ok = el('button', 'principal', 'Enregistrer'); ok.type = 'button'; var msg = el('span', 'message');
+    ok.addEventListener('click', function () {
+      if (!iX.value.trim()) { msg.className = 'message erreur'; msg.textContent = 'Écris la description.'; return; }
+      ok.disabled = true; msg.className = 'message'; msg.textContent = 'Enregistrement…';
+      google.script.run.withSuccessHandler(function () { charger(); })
+        .withFailureHandler(function (e) { ok.disabled = false; msg.className = 'message erreur'; msg.textContent = e.message || 'Non enregistré.'; })
+        .ajouterFaitJournal(JETON, nomRH, serviceDe(nomRH), iD.value, iT.value, iX.value, iC.value);
+    });
+    act.append(ok, msg); f.append(deux, el('label', null, 'Critère de comportement concerné'), iC, el('label', null, 'Description'), iX, act); det.append(f);
+    return det;
+  }
+  function formComportement(nomRH, co) {
+    var tri = trimestreCourant();
+    var actuel = co && co.trimestre === tri ? co : null;   // note automatique ou manuelle du trimestre
+    var det = el('details', 'saisie'); det.append(el('summary', null, actuel && actuel.nb && !actuel.auto ? '✎ Modifier l’évaluation ' + tri : '✎ Remplacer la note automatique (' + tri + ')'));
+    var f = el('div', 'formulaire'); var champs = {};
+    var jo = (D.rh && D.rh.journal && D.rh.journal[nomRH]) || {}, jc = jo.criteres || {};
+    f.append(el('p', 'muet', 'La note est calculée toute seule à partir du journal du trimestre : chaque critère part de ' + ((D.param && D.param.compDepart) || 4) + '/5, +' + ((D.param && D.param.compPositif) || 0.5) + ' par fait positif, −' + ((D.param && D.param.compAmeliorer) || 0.5) + ' par point à améliorer, −' + ((D.param && D.param.compDiscipline) || 1) + ' par discipline. Ne remplis ce formulaire que si tu veux la remplacer à la main pour ce trimestre.'));
+    ['Fiabilité', 'Communication', "Esprit d'équipe", 'Respect des processus', 'Initiative'].forEach(function (c) {
+      var s = el('select'); s.append(new Option('—', ''));
+      [1, 2, 3, 4, 5].forEach(function (n) { s.append(new Option(n + ' / 5', String(n))); });
+      var x = jc[c] || {}, pos = x['Positif'] || 0, ame = x['À améliorer'] || 0, dis = x['Discipline'] || 0;
+      var prop = Math.max(1, Math.min(5, Math.round(4 + 0.5 * pos - 0.5 * ame - dis)));
+      if (actuel && actuel.notes[c] != null) s.value = String(Math.max(1, Math.min(5, Math.round(actuel.notes[c]))));
+      else if (pos + ame + dis) s.value = String(prop);
+      champs[c] = s;
+      var info = el('span', 'muet', pos + ame + dis ? ' Journal : ' + pos + ' positif(s), ' + ame + ' à améliorer, ' + dis + ' discipline → proposé ' + prop + '/5' : ' Aucun fait rattaché');
+      var lb = el('label'); lb.append(c, info); f.append(lb, s);
+    });
+    var nc = jc['Non classé'] || {}, nNc = (nc['Positif'] || 0) + (nc['À améliorer'] || 0) + (nc['Discipline'] || 0);
+    if (nNc) f.append(el('p', 'muet', nNc + ' fait(s) du journal sans critère : ' + (nc['Positif'] || 0) + ' positif(s), ' + (nc['À améliorer'] || 0) + ' à améliorer, ' + (nc['Discipline'] || 0) + ' discipline. Rattache-les à un critère dans Base RH (colonne « Critère » du Journal) pour qu’ils comptent ici.'));
+    var iC = el('textarea'); iC.rows = 2; iC.value = actuel ? actuel.commentaire : '';
+    var act = el('div', 'actions'); var ok = el('button', 'principal', 'Enregistrer'); ok.type = 'button'; var msg = el('span', 'message');
+    ok.addEventListener('click', function () {
+      var notes = {}; Object.keys(champs).forEach(function (c) { notes[c] = champs[c].value; });
+      ok.disabled = true; msg.className = 'message'; msg.textContent = 'Enregistrement…';
+      google.script.run.withSuccessHandler(function () { charger(); })
+        .withFailureHandler(function (e) { ok.disabled = false; msg.className = 'message erreur'; msg.textContent = e.message || 'Non enregistré.'; })
+        .enregistrerComportement(JETON, nomRH, serviceDe(nomRH), tri, notes, iC.value);
+    });
+    act.append(ok, msg); f.append(el('label', null, 'Commentaire'), iC, act); det.append(f);
+    return det;
+  }
+
+  /*
+   * Note globale sur 100 = KPIs × poids + Comportement × poids + Assiduité × poids (onglet Paramètres).
+   *  KPIs : % des KPIs d'évaluation qui atteignent leur cible (période choisie) ;
+   *  Comportement : moyenne du dernier trimestre évalué ÷ 5 × 100 ;
+   *  Assiduité : 100 − pénalité × retards − pénalité × absences non justifiées (90 derniers jours), minimum 0.
+   *  Si une partie manque, la note est calculée sur les parties disponibles et marquée « provisoire ».
+   */
+  // Note globale d'une personne : { note, niveau, parts, manque } ou null (aucune donnée)
+  function noteGlobale(nomRH, per) {
+    if (per === undefined) per = PERIODE;
+    var P = D.param || {}, parts = [];
+    var a = D.rh && D.rh.assiduite && D.rh.assiduite[nomRH], co = D.rh && D.rh.comportement && D.rh.comportement[nomRH];
+    var ev = rhKpis(nomRH).filter(function (k) { return (k.niveau || 'Évaluation') === 'Évaluation'; });
+    var mes = ev.map(function (k) { var pt = pointPeriode(k, per); return pt ? kpiAtteint(Object.assign({}, k, { serie: [pt] })) : null; }).filter(function (x) { return x !== null; });
+    if (mes.length) parts.push({ nom: 'KPIs', poids: P.kpi || 0.5, note: mes.filter(Boolean).length / mes.length * 100 });
+    if (co && co.nb && co.moyenne != null) parts.push({ nom: 'Comportement', poids: P.comportement || 0.3, note: co.moyenne / 5 * 100 });
+    if (a) parts.push({ nom: 'Assiduité', poids: P.assiduite || 0.2, note: noteAssiduite(a).note });
+    if (!parts.length) return null;
+    var somme = parts.reduce(function (t, p) { return t + p.poids; }, 0);
+    var note = parts.reduce(function (t, p) { return t + p.note * p.poids; }, 0) / somme;
+    return { note: note, niveau: note >= (P.excellent || 90) ? 'Excellent' : note >= (P.tresBien || 75) ? 'Très bien' : note >= (P.conforme || 60) ? 'Conforme' : 'À améliorer',
+             provisoire: parts.length < 3, kpis: { atteints: mes.filter(Boolean).length, total: mes.length } };
+  }
+
+  function blocNoteGlobale(nomRH, ks, a, co) {
+    var P = D.param || {}, parts = [];
+    var ev = rhKpis(nomRH).filter(function (k) { return (k.niveau || 'Évaluation') === 'Évaluation'; });
+    var mes = ev.map(function (k) { var pt = pointPeriode(k, PERIODE); return pt ? kpiAtteint(Object.assign({}, k, { serie: [pt] })) : null; }).filter(function (x) { return x !== null; });
+    if (mes.length) parts.push({ nom: 'KPIs', poids: P.kpi || 0.5, note: mes.filter(Boolean).length / mes.length * 100, detail: mes.filter(Boolean).length + ' / ' + mes.length + ' KPIs atteints' });
+    if (co && co.nb && co.moyenne != null) parts.push({ nom: 'Comportement', poids: P.comportement || 0.3, note: co.moyenne / 5 * 100, detail: nb(co.moyenne) + ' / 5 (' + co.trimestre + ')' });
+    if (a) {
+      var na = noteAssiduite(a);
+      parts.push({ nom: 'Assiduité', poids: P.assiduite || 0.2, note: na.note, detail: na.texte });
+    }
+    var d = el('div', 'note-globale');
+    if (!parts.length) { d.append(el('b', null, 'Note globale : —'), el('span', 'muet', ' pas encore de données')); return d; }
+    var somme = parts.reduce(function (t, p) { return t + p.poids; }, 0);
+    var note = parts.reduce(function (t, p) { return t + p.note * p.poids; }, 0) / somme;
+    var niveau = note >= (P.excellent || 90) ? 'Excellent' : note >= (P.tresBien || 75) ? 'Très bien' : note >= (P.conforme || 60) ? 'Conforme' : 'À améliorer';
+    var manque = ['KPIs', 'Comportement', 'Assiduité'].filter(function (n) { return !parts.some(function (p) { return p.nom === n; }); });
+    var v = el('b', note >= (P.conforme || 60) ? 'vert' : 'rouge', Math.round(note) + '/100');
+    d.append(el('span', null, 'Note globale '), v, el('span', null, ' · ' + niveau + (manque.length ? ' (provisoire)' : '')));
+    parts.forEach(function (p) {
+      var x = el('span', 'ng-part', p.nom + ' ' + Math.round(p.note));
+      var lignes = p.nom === 'Assiduité' ? detailAssiduite(a) : p.nom === 'Comportement' ? detailComportement(nomRH, co) : detailKpis(nomRH);
+      avecBulle(x, p.nom + ' — ' + Math.round(p.poids * 100) + ' % de la note · ' + p.detail, lignes);
+      d.append(x);
+    });
+    if (manque.length) { var m = el('span', 'ng-part muet', 'manque : ' + manque.join(', ').toLowerCase()); d.append(m); }
+    return d;
+  }
+
+  // Un critère par ligne : note, jauge, et en dépliant, le calcul et les faits du trimestre qui l'expliquent
+  function blocCriteres(nomRH, co) {
+    var box = el('div', 'criteres');
+    var g = faitsParCritere(nomRH, co.debut), R = co.regle || {};
+    var COMPTE = ['Positif', 'À améliorer', 'Discipline'];
+    var tag = function (t) { return el('span', 'pastille ' + (t === 'Positif' ? 'vert' : t === 'Discipline' ? 'rouge' : t === 'À améliorer' ? 'orange' : ''), t); };
+    var liste = function (fs) {
+      var ul = el('ul', 'faits-crit');
+      fs.forEach(function (f) {
+        var li = el('li'); var tete = el('div', 'fc-tete');
+        tete.append(tag(f.type), el('span', 'muet', dateLongue(f.date) + (f.par ? ' · noté par ' + f.par : '') + (COMPTE.indexOf(f.type) < 0 ? ' · ne compte pas dans la note' : '')));
+        li.append(tete, el('p', null, f.description || '(sans description)')); ul.append(li);
+      });
+      return ul;
+    };
+    var calcul = function (k) {
+      if (!co.auto) return null;
+      if (co.sansFait) return 'Aucun fait ce trimestre : note par défaut de ' + nb(R.sansFait) + ' / 5.';
+      var c = (co.compte && co.compte[k]) || {}, p = c['Positif'] || 0, a = c['À améliorer'] || 0, d = c['Discipline'] || 0;
+      var brut = R.depart + R.positif * p - R.ameliorer * a - R.discipline * d;
+      return 'Calcul : ' + nb(R.depart) + ' au départ + ' + p + ' positif(s) × ' + nb(R.positif) + ' − ' + a + ' à améliorer × ' + nb(R.ameliorer) + ' − ' + d + ' discipline × ' + nb(R.discipline) +
+        ' = ' + nb(brut) + (brut > 5 || brut < 1 ? ' → ramené à ' + nb(co.notes[k]) + ' (entre 1 et 5)' : '') + '.';
+    };
+    ORDRE_CRIT.filter(function (k) { return co.notes[k] != null; }).concat(Object.keys(co.notes).filter(function (k) { return ORDRE_CRIT.indexOf(k) < 0; })).forEach(function (k) {
+      var fs = g[k] || [];
+      var det = el('details', 'critere-groupe'); var sm = el('summary', 'critere');
+      var j = el('div', 'jauge'); var s = el('span'); s.style.width = (co.notes[k] / 5 * 100) + '%'; j.append(s);
+      var nbA = fs.filter(function (f) { return f.type === 'À améliorer' || f.type === 'Discipline'; }).length, nbP = fs.filter(function (f) { return f.type === 'Positif'; }).length;
+      sm.append(el('span', null, k), j, el('b', null, nb(co.notes[k])),
+        el('span', 'fc-compte', nbP || nbA ? (nbP ? nbP + ' + ' : '') + (nbA ? nbA + ' −' : '') : '—'));
+      det.append(sm);
+      var cal = calcul(k); if (cal) det.append(el('p', 'fc-calcul', cal));
+      det.append(fs.length ? liste(fs) : el('p', 'muet', 'Aucun fait rattaché à ce critère ce trimestre.'));
+      if (nbA) det.open = true;   // les critères avec un point reproché sont ouverts d'office
+      box.append(det);
+    });
+    if (g['Sans critère']) {
+      var sc = g['Sans critère'], nC = sc.filter(function (f) { return COMPTE.indexOf(f.type) >= 0; }).length;
+      var det = el('details', 'critere-groupe'); det.open = nC > 0;
+      det.append(el('summary', 'critere sans', 'Sans critère (' + sc.length + ')'));
+      det.append(el('p', 'fc-calcul', nC
+        ? nC + ' fait(s) positif / à améliorer / discipline sans critère : ils jouent sur la moyenne (÷ 5). Ajoute un critère dans la colonne « Critère » du journal pour qu’ils pèsent sur le bon critère.'
+        : 'Ces faits (formation, rémunération…) ne comptent pas dans la note de comportement.'), liste(sc));
+      box.append(det);
+    }
+    return box;
+  }
+
+  function ficheRH(nomRH, titre, sansKpis) {
+    var sec = el('section', 'fiche');
+    sec.append(el('h3', 'titre-bloc', 'Profil RH'), el('p', 'aide', 'Lu dans Base RH. Tu peux noter un fait ou évaluer le comportement ici : c’est écrit directement dans Base RH. Assiduité et journal : ' + ((D.rh && D.rh.jours) || 90) + ' derniers jours.'));
+    if (D.erreurKpi) sec.append(el('p', 'kpi-alerte', D.erreurKpi));
+
+    // KPIs
+    var ks = rhKpis(nomRH);
+    var bk = el('div'); if (sansKpis) bk.hidden = true;
+    if (!ks.length) bk.append(el('p', 'kpi-alerte', 'Aucun KPI affecté dans Base RH.')); else bk.append(kpiBloc(ks));
+    sec.append(bk);
+
+    var g = el('div', 'rh-grille');
+    // Assiduité
+    var a = D.rh && D.rh.assiduite && D.rh.assiduite[nomRH];
+    var ca = el('div', 'carte'); ca.append(el('h3', null, 'Assiduité'));
+    if (!a) ca.append(el('p', 'muet', 'Aucune donnée sur la période.'));
+    else {
+      ca.append(el('p', 'muet', 'Du ' + dateLongue(a.du) + ' au ' + dateLongue(a.registreAu && a.registreAu > a.au ? a.registreAu : a.au) +
+        (a.registreAu && a.registreAu > a.au ? ' (après le ' + dateLongue(a.au) + ' : retards lus dans le registre de pointage, heures pas encore à jour)' : '')));
+      var m = el('div', 'mesures');
+      m.append(
+        mesure(Math.round(a['Heures réalisées'] || 0) + ' h', 'Heures réalisées'),
+        mesure(Math.round(a['Heures planifiées'] || 0) + ' h', 'Heures planifiées'),
+        mesure(nb(a['Retards'] || 0), 'Retards' + (a['Arrivées trop en avance (incluses dans Retards)'] ? ' (dont ' + nb(a['Arrivées trop en avance (incluses dans Retards)']) + ' arrivée(s) trop en avance)' : ''), (a['Retards'] || 0) > 0, exemplesAssiduite(a, ['Retard', 'Arrivée trop en avance'])),
+        mesure(nb(a['Absences non justifiées'] || 0), 'Absences non justifiées (quart sans pointage ni congé)', (a['Absences non justifiées'] || 0) > 0, exemplesAssiduite(a, ['Quart sans pointage'])),
+        mesure(nb(a['Absences imprévues (jours)'] || 0), 'Absences imprévues (jours)', (a['Absences imprévues (jours)'] || 0) > 0, exemplesAssiduite(a, ['Absence imprévue'])),
+        mesure((a['Écart vs contrat (h)'] > 0 ? '+' : '') + Math.round(a['Écart vs contrat (h)'] || 0) + ' h', 'Écart réalisé − planifié')
+      );
+      if (a.departsDepuis || a['Départ après la fin du quart'] || a['Départ avant la fin du quart'] || a['Sortie non pointée']) m.append(
+        mesure(nb(a['Départ après la fin du quart'] || 0), 'Départs plus de 15 min après la fin du quart', (a['Départ après la fin du quart'] || 0) > 0, exemplesAssiduite(a, ['Départ après la fin du quart'])),
+        mesure(nb(a['Départ avant la fin du quart'] || 0), 'Départs plus de 15 min avant la fin du quart', (a['Départ avant la fin du quart'] || 0) > 0, exemplesAssiduite(a, ['Départ avant la fin du quart'])),
+        mesure(nb(a['Sortie non pointée'] || 0), 'Sorties non pointées', (a['Sortie non pointée'] || 0) > 0, exemplesAssiduite(a, ['Sortie non pointée']))
+      );
+      ca.append(m);
+    }
+    g.append(ca);
+    // Comportement
+    var co = D.rh && D.rh.comportement && D.rh.comportement[nomRH];
+    var cc = el('div', 'carte'); cc.append(el('h3', null, 'Comportement'));
+    if (!co || !co.nb) cc.append(el('p', 'muet', co ? 'Pas encore évalué pour ' + co.trimestre + '.' : 'Aucune évaluation.'));
+    else {
+      cc.append(el('p', 'muet', co.trimestre + (co.evaluateur ? ', évalué par ' + co.evaluateur : '') + (co.moyenne != null ? ' · moyenne ' + nb(co.moyenne) + ' / 5' : '')));
+      if (co.commentaire) cc.append(el('p', 'muet', co.commentaire));
+      cc.append(blocCriteres(nomRH, co));
+    }
+    cc.append(formComportement(nomRH, co));
+    g.append(cc);
+    // Journal : synthèse par type et liste des faits
+    var jo = D.rh && D.rh.journal && D.rh.journal[nomRH];
+    var cj = el('div', 'carte'); cj.append(el('h3', null, 'Journal'));
+    if (!jo) cj.append(el('p', 'muet', 'Aucun fait noté sur les ' + ((D.rh && D.rh.jours) || 90) + ' derniers jours.'));
+    else {
+      var pj = el('p', 'muet'), sj = el('span', null, jo.total + ' fait' + (jo.total > 1 ? 's' : '') + ' noté' + (jo.total > 1 ? 's' : '') + ' sur les ' + ((D.rh && D.rh.jours) || 90) + ' derniers jours');
+      pj.append(sj, document.createTextNode(', le dernier le ' + dateLongue(jo.dernier) + '.'));
+      avecBulle(sj, 'Faits du journal, par critère', lignesParCritere(nomRH)); cj.append(pj);
+      var mj = el('div', 'mesures');
+      ['Positif', 'À améliorer', 'Discipline'].concat(Object.keys(jo.types).filter(function (t) { return ['Positif', 'À améliorer', 'Discipline'].indexOf(t) < 0; }))
+        .forEach(function (t) { mj.append(mesure(String(jo.types[t] || 0), t, t !== 'Positif' && (jo.types[t] || 0) > 0, lignesParCritere(nomRH, null, t))); });
+      cj.append(mj);
+    }
+    cj.append(formJournal(nomRH));
+    g.append(cj);
+    sec.append(g);
+    return sec;
+  }
+
+  /* ---------- Indicateurs par service ---------- */
+  var TRI_SERV = { id: '', sens: 1 };   // tri du tableau par service (KPI, 1 = croissant)
+  var MOIS_SERV = '';                   // '' = dernier mois disponible
+  function blocServices() {
+    var pk = TBM.prendrePeriode(); if (pk !== null) MOIS_SERV = pk;   // période choisie dans les tuiles → tableau des KPIs
+    var tous = (D.rh && D.rh.kpisTous) || [];
+    var sec = el('section');
+    sec.append(el('h2', null, 'Indicateurs par service'), el('p', 'aide', 'Choisis un service et un mois. Clique sur le nom d’un KPI pour trier (croissant, puis décroissant), et sur un nom pour ouvrir la page de la personne. Case vide : KPI non affecté à cette personne ; « — » : pas de résultat ce mois-là.'));
+    if (D.erreurKpi) { sec.append(el('p', 'kpi-alerte', D.erreurKpi)); return sec; }
+    var services = Array.from(new Set(tous.map(function (k) { return k.service || 'Sans service'; }))).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+    if (!services.length) { sec.append(el('p', 'kpi-alerte', 'Aucun KPI affecté dans Base RH pour l’instant.')); return sec; }
+    if (services.indexOf(SERVICE) < 0) SERVICE = services[0];
+    var barre = el('div', 'services'); barre.setAttribute('role', 'group'); barre.setAttribute('aria-label', 'Service');
+    services.forEach(function (s) {
+      var b = el('button', null, libSvc(s)); b.type = 'button'; b.setAttribute('aria-pressed', s === SERVICE ? 'true' : 'false');
+      b.addEventListener('click', function () { SERVICE = s; FICHE = ''; TRI_SERV = { id: '', sens: 1 }; dessiner(); });
+      barre.append(b);
+    });
+    // KPIs propres à une seule personne (objectif de la semaine de Daniel, du week-end d'Annabel) : seulement sur leur page
+    var KPI_HORS_TABLEAU = ['BTQ-SEM', 'BTQ-08'];
+    var ks = tous.filter(function (k) { return (k.service || 'Sans service') === SERVICE && KPI_HORS_TABLEAU.indexOf(k.id) < 0; });
+    // Mois disponibles dans ce service
+    var moisDispo = Array.from(new Set([].concat.apply([], ks.map(function (k) { return (k.serie || []).map(function (p) { return p && p.mois; }).concat(k.encours ? [k.encours.mois] : []); }))))
+      .filter(function (m) { return typeof m === 'string' && /^\d{4}-\d{2}$/.test(m); }).sort().reverse();
+    if (MOIS_SERV && MOIS_SERV.indexOf(':') < 0 && moisDispo.indexOf(MOIS_SERV) < 0) MOIS_SERV = '';
+    var selM = el('select'); selM.setAttribute('aria-label', 'Mois');
+    optionsPeriode(selM, moisDispo);
+    selM.value = MOIS_SERV;
+    selM.addEventListener('change', function () { MOIS_SERV = selM.value; dessiner(); });
+    selM.style.cssText = 'border:1px solid var(--trait);border-radius:99px;padding:7px 12px;background:var(--carte);margin-left:auto';
+    barre.append(selM);
+    sec.append(barre);
+    try { sec.append(SERVICE === 'Boutique' ? blocTableauBord() : TBM.service(D, SERVICE, dessiner, libSvc(SERVICE))); }
+    catch (e) { console.error(e); sec.append(el('p', 'kpi-alerte', 'Chiffres du service indisponibles : ' + e.message)); }
+
+    var gens = Array.from(new Set(ks.map(function (k) { return k.employe; })));
+    var ids = []; var lib = {};
+    ks.forEach(function (k) { if (ids.indexOf(k.id) < 0) { ids.push(k.id); lib[k.id] = k; } });
+    // Ordre des colonnes : évaluation puis pilotage
+    ids.sort(function (a, b) { return (lib[a].niveau === 'Pilotage') - (lib[b].niveau === 'Pilotage'); });
+    // Valeur d'une personne pour un KPI, au mois choisi
+    function cellule(n, id) {
+      var k = ks.filter(function (x) { return x.employe === n && x.id === id; })[0];
+      if (!k) return null;
+      var pt = pointPeriode(k, MOIS_SERV);
+      var kk = Object.assign({}, k, { serie: pt ? [pt] : [] });
+      return { k: k, pt: pt || null, ok: kpiAtteint(kk) };
+    }
+    if (TRI_SERV.id) {
+      gens.sort(function (a, b) {
+        var x = cellule(a, TRI_SERV.id), y = cellule(b, TRI_SERV.id);
+        var vx = x && x.pt ? x.pt.valeur : null, vy = y && y.pt ? y.pt.valeur : null;
+        if (vx === null && vy === null) return a.localeCompare(b, 'fr');
+        if (vx === null) return 1; if (vy === null) return -1;
+        return (vx - vy) * TRI_SERV.sens;
+      });
+    } else gens.sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+
+    var zone = el('div', 'table-zone grille-kpi');
+    var t = el('table', 'serv'); var th = el('thead'); var tr = el('tr');
+    var h0 = el('th', null, 'Employé'); h0.scope = 'col'; tr.append(h0);
+    var MULTI_CIBLE = {};
+    ids.forEach(function (id) {
+      var k0 = lib[id], c = el('th'); c.scope = 'col';
+      var actif = TRI_SERV.id === id;
+      c.setAttribute('aria-sort', actif ? (TRI_SERV.sens > 0 ? 'ascending' : 'descending') : 'none');
+      var b = el('button', 'tri-kpi' + (actif ? ' actif' : ''), k0.kpi + (actif ? (TRI_SERV.sens > 0 ? ' ↑' : ' ↓') : '')); b.type = 'button';
+      b.title = 'Trier par ce KPI';
+      b.addEventListener('click', function () {
+        if (TRI_SERV.id !== id) TRI_SERV = { id: id, sens: 1 };
+        else if (TRI_SERV.sens > 0) TRI_SERV.sens = -1;
+        else TRI_SERV = { id: '', sens: 1 };
+        dessiner();
+      });
+      var cibles = {}; gens.forEach(function (n) { var x = cellule(n, id); if (x && x.k) cibles[x.k.cible || 'à définir'] = 1; });
+      var uneCible = Object.keys(cibles).length <= 1;
+      var sousTitre = (uneCible ? 'Cible ' + (k0.cible || 'à définir') : '') + (k0.niveau === 'Pilotage' ? (uneCible ? ' · pilotage' : 'Pilotage') : '');
+      if (sousTitre) c.append(b, el('span', 'muet entete-cible', sousTitre)); else c.append(b);
+      MULTI_CIBLE[id] = !uneCible;
+      tr.append(c);
+    });
+    th.append(tr); t.append(th);
+    var tb = el('tbody');
+    gens.forEach(function (n) {
+      var r = el('tr');
+      var c0 = el('th'); c0.scope = 'row'; var b = el('button', null, n); b.type = 'button'; b.title = 'Ouvrir la page de ' + n;
+      b.addEventListener('click', function () { ouvrirEmploye(n); }); c0.append(b); r.append(c0);
+      ids.forEach(function (id) {
+        var x = cellule(n, id);
+        if (!x) { r.append(el('td', 'v na', '')); return; }
+        var td = el('td', 'v ' + (x.ok === true ? 'ok' : x.ok === false ? 'ko' : 'na'), x.pt ? kpiFmt(x.pt.valeur, x.k) : '—');
+        // Quand les cibles diffèrent d'une personne à l'autre, la cible de chacun est écrite sous sa valeur
+        if (MULTI_CIBLE[id] && x.k && x.k.cible) td.append(el('span', 'cible-ligne', 'cible ' + x.k.cible));
+        if (x.pt) td.title = (x.pt.n ? 'Moyenne de ' + x.pt.n + ' mois' : kpiMois(x.pt.mois)) + (x.pt.partiel ? ' (mois en cours, à date, pas encore évalué)' : '') + (x.k && x.k.cible ? ' · cible ' + x.k.cible : '');
+        if (x.pt && x.pt.partiel) td.append(el('span', 'cible-ligne', 'à date'));
+        r.append(td);
+      });
+      tb.append(r);
+    });
+    t.append(tb); zone.append(t); sec.append(zone);
+    return sec;
+  }
+
+  /* ---------- Chargement ---------- */
+  function charger(forcer) {
+    google.script.run.withSuccessHandler(function (d) { D = d; remplirFiltre(); afficherVentesBrutes(); dessiner(); })
+      .withFailureHandler(function (e) { var c = document.getElementById('contenu'); c.replaceChildren(el('p', 'chargement', e.message || 'Impossible de charger les données.')); })
+      .chargerDirection(JETON, forcer === true);
+  }
+  // À côté de « vue direction » : ventes brutes du jour et de la semaine en cours
+  function afficherVentesBrutes() {
+    var z = document.getElementById('ventes-brutes'); if (!z) return;
+    var j = (D.tb && D.tb.jours) || [];
+    if (!j.length) { z.textContent = ''; return; }
+    var auj = D.aujourdhui, d0 = dateLoc(auj); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7));
+    var lundi = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2) + '-' + ('0' + d0.getDate()).slice(-2);
+    var jour = j.filter(function (r) { return r[0] === auj; })[0];
+    var sem = j.filter(function (r) { return r[0] >= lundi; }).reduce(function (t, r) { return t + (r[7] || 0); }, 0);
+    var f = function (x) { return Math.round(x || 0).toLocaleString('fr-CA') + ' $'; };
+    z.textContent = ' · Ventes brutes aujourd’hui : ' + f(jour ? jour[7] : 0) + ' · semaine : ' + f(sem);
+  }
+  function remplirFiltre() {
+    var s = document.getElementById('filtre-emp');
+    s.replaceChildren(new Option('Toute l’équipe', ''));
+    personnes().forEach(function (n) { s.append(new Option(n, n)); });
+    s.value = EMP;
+  }
+  document.getElementById('filtre-emp').addEventListener('change', function (e) { EMP = e.target.value; OUVERT = ''; dessiner(); });
+  document.getElementById('actualiser').addEventListener('click', function () { ADM = null; charger(true); });
+  document.getElementById('admin-btn').addEventListener('click', function () { MODE_ADMIN = !MODE_ADMIN; this.textContent = MODE_ADMIN ? '← Tableau de bord' : 'Administration'; dessiner(); window.scrollTo({top: 0}); });
+
+  /* ---------- Rendu ---------- */
+  function blocSynthese(c, liste, qui) {
+    var s = stats(liste);
+    var ph = el('p', 'phrase');
+    ph.append('Pour ', el('b', null, qui), ' : ', el('b', null, String(s.actifs)), ' projets actifs, avancés en moyenne à ', el('b', null, s.pct + ' %'), '. ');
+    if (s.retard) { ph.append(el('b', 'r', s.retard + ' en retard')); ph.append(s.bientot ? ' et ' : '.'); }
+    if (s.bientot) { ph.append(el('b', null, s.bientot + ' à échéance d’ici 30 jours'), '.'); }
+    if (!s.retard && !s.bientot) ph.append('Rien d’urgent.');
+    c.append(ph);
+    var t = el('div', 'tuiles');
+    function tuile(nom, val, cls, note, jauge) {
+      var d = el('div', 'carte');
+      d.append(el('p', 'tuile-nom', nom), el('div', 'tuile-val ' + (cls || ''), val));
+      if (jauge != null) { var j = el('div', 'jauge'); var sp = el('span'); sp.style.width = jauge + '%'; j.append(sp); d.append(j); }
+      d.append(el('p', 'tuile-note', note));
+      return d;
+    }
+    t.append(
+      tuile('Avancement moyen', s.pct + ' %', 'vert', s.faits + ' terminés sur ' + s.actifs + ' projets actifs', s.pct),
+      tuile('En retard', String(s.retard), s.retard ? 'rouge' : '', 'Échéance dépassée, projet non terminé'),
+      tuile('Échéance sous 30 jours', String(s.bientot), s.bientot ? 'orange' : '', 'À surveiller ce mois-ci'),
+      tuile('À valider', String(s.valider), '', 'Lignes modifiées depuis le dernier point')
+    );
+    c.append(t);
+  }
+
+  /* ---------- Mini tableau de bord de la boutique (onglet « Tableau de bord » de Base RH) ---------- */
+  function blocTableauBord() { return TBM.bloc(D, dessiner); }
+
+  /* ---------- Pilotage : à traiter aujourd'hui, services, équipe ---------- */
+  // [service, indicateur(s) additionnés de « Tableau services », texte, indicateur du détail]
+  var ALERTES_PILOTAGE = [
+    ['Entrepôt', ['Commandes à préparer'], 'commandes pas encore traitées', 'Commandes à préparer en retard', ' dont #N en retard (+ 48 h)'],
+    ['Entrepôt', ['Produits en rupture sans PO'], 'produits en rupture de stock sans PO en cours'],
+    ['Service client', ['Courriels non lus'], 'courriels non lus sur service@'],
+    ['Service client', ['Avis Google sans réponse (> 7 j)'], 'avis Google sans réponse depuis plus de 7 jours'],
+    ['Ventes', ['Courriels sans réponse — ventes@', 'Courriels sans réponse — experience@'], 'courriels à répondre sur ventes@ et experience@'],
+    ['Ventes', ['Appels à rappeler'], 'appels manqués pas encore rappelés (Quo)'],
+    ['Technique', ['Machines en attente de réparation'], 'machines en attente de réparation'],
+    ['Ventes commerciales', ['Leads non répondus dans la journée'], 'leads non répondus le jour même ce mois-ci']
+  ];
+  function ouvrirService(s) { SERVICE = s; FICHE = ''; TRI_SERV = { id: '', sens: 1 }; VUE_SERVICE = true; dessiner(); window.scrollTo({top: 0, behavior: 'smooth'}); }
+  function chiffreService(svc, nom) { return ((D.tb && D.tb.services) || []).filter(function (x) { return x.service === svc && x.nom === nom; })[0] || null; }
+  function fmtChiffre(x) {
+    if (!x || x.valeur == null || x.valeur === '' || isNaN(Number(x.valeur))) return '—';
+    var v = Number(x.valeur);
+    if (x.unite === '$') return Math.round(v).toLocaleString('fr-CA') + ' $';
+    if (x.unite === '/5') return v.toLocaleString('fr-CA', {maximumFractionDigits: 1}) + ' / 5';
+    if (x.unite === 'j') return v.toLocaleString('fr-CA', {maximumFractionDigits: 1}) + ' j';
+    return Math.round(v).toLocaleString('fr-CA');
+  }
+  function servicesListe() {
+    return Array.from(new Set(((D.rh && D.rh.kpisTous) || []).map(function (k) { return k.service || 'Sans service'; }))).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+  }
+  // Présences d'aujourd'hui : calendrier Agendrix ; la direction décoche les absents avec une raison
+  var PRES_EDIT = '';
+  var RAISONS_ABSENCE = ['Malade', 'Retard', 'Absence non prévenue', 'Congé / rendez-vous', 'Autre'];
+  function enregistrerPresence(nom, present, raison) {
+    google.script.run.withSuccessHandler(function (p) { D.presences = p; PRES_EDIT = ''; dessiner(); })
+      .withFailureHandler(function (e) { alert(e.message); })
+      .marquerPresence(JETON, nom, present, raison);
+  }
+  var PRES_OUVERT = false;
+  // Carte « Présents » (dans « À traiter aujourd'hui ») + détail compact à cocher quand on clique dessus
+  function presencesDuJour() {
+    var pr = D.presences || { lignes: [] };
+    // Présences : tout le monde sauf Jean-Nicolas (Nina, Carol et Vincent compris)
+    var l = (pr.lignes || []).filter(function (x) { return !/^jean.nic?h?olas/i.test(String(x.nom).normalize('NFD').replace(/[\u0300-\u036f]/g, '')); });
+    return { pr: pr, prevus: l.filter(function (x) { return x.statut === 'Prévu'; }), absents: l.filter(function (x) { return x.statut === 'Absent'; }), conges: l.filter(function (x) { return x.statut === 'En congé'; }) };
+  }
+  function cartePresences() {
+    var p = presencesDuJour(), b = el('button', 'pcarte'); b.type = 'button';
+    b.setAttribute('aria-expanded', PRES_OUVERT ? 'true' : 'false');
+    var total = p.prevus.length + p.absents.length;
+    b.append(el('span', 'plabel', 'Présences'));
+    if (p.pr.erreur) { b.append(el('span', 'pval', '—'), el('span', 'ptexte', 'Calendrier Agendrix pas encore importé')); }
+    else {
+      b.append(el('span', 'pval', p.prevus.length + ' / ' + total));
+      b.append(el('span', 'ptexte', p.absents.length ? p.absents.length + ' absent' + (p.absents.length > 1 ? 's' : '') + ' : ' + p.absents.map(function (x) { return x.nom; }).join(', ') : 'employés présents · cliquer pour modifier'));
+    }
+    b.addEventListener('click', function () { PRES_OUVERT = !PRES_OUVERT; PRES_EDIT = ''; dessiner(); });
+    return b;
+  }
+  function detailPresences() {
+    var p = presencesDuJour(), d = el('div', 'pres-detail');
+    if (p.pr.erreur) { d.append(el('p', 'kpi-alerte', p.pr.erreur)); return d; }
+    d.append(el('p', 'aide', 'Décoche une personne absente et choisis la raison ; recoche-la si elle arrive.'));
+    var g = el('div', 'pres-liste');
+    p.prevus.concat(p.absents).sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); }).forEach(function (x) {
+      var w = el('div', 'pres-item' + (x.statut === 'Absent' ? ' absent' : ''));
+      var lab = el('label');
+      var cb = el('input'); cb.type = 'checkbox'; cb.checked = x.statut !== 'Absent' && PRES_EDIT !== x.nom;
+      cb.addEventListener('change', function () {
+        if (x.statut === 'Absent') { cb.disabled = true; enregistrerPresence(x.nom, true, ''); return; }
+        PRES_EDIT = cb.checked ? '' : x.nom; dessiner();
+      });
+      lab.append(cb, ' ' + x.nom);
+      w.append(lab, el('span', 'pres-info' + (x.statut === 'Absent' ? ' rouge' : ''), x.statut === 'Absent' ? (x.raison || 'absent') : x.quart));
+      if (PRES_EDIT === x.nom) {
+        var f = el('div', 'pres-form');
+        var sel = el('select'); sel.setAttribute('aria-label', 'Raison de l’absence');
+        RAISONS_ABSENCE.forEach(function (r) { sel.append(new Option(r, r)); });
+        var prec = el('input'); prec.type = 'text'; prec.placeholder = 'Précision';
+        var ok = el('button', 'btn', 'Absent'); ok.type = 'button';
+        ok.addEventListener('click', function () { ok.disabled = true; enregistrerPresence(x.nom, false, sel.value + (prec.value.trim() ? ' — ' + prec.value.trim() : '')); });
+        var an = el('button', 'bouton', '×'); an.type = 'button'; an.setAttribute('aria-label', 'Annuler');
+        an.addEventListener('click', function () { PRES_EDIT = ''; dessiner(); });
+        f.append(sel, prec, ok, an); w.append(f);
+      }
+      g.append(w);
+    });
+    d.append(g);
+    if (p.conges.length) d.append(el('p', 'aide', 'En congé : ' + p.conges.map(function (x) { return x.nom + (x.raison ? ' (' + x.raison + ')' : ''); }).join(', ')));
+    return d;
+  }
+
+  function blocPilotage() {
+    var sec = el('div', 'pilote');
+    // 1. À traiter aujourd'hui
+    var s1 = el('section'); s1.append(el('h2', null, 'À traiter aujourd’hui'));
+    var g1 = el('div', 'pilote-grille'), nA = 0;
+    ALERTES_PILOTAGE.forEach(function (al) {
+      var xs = al[1].map(function (nom) { return chiffreService(al[0], nom); }).filter(function (x) { return x && x.valeur != null && x.valeur !== '' && !isNaN(Number(x.valeur)); });
+      if (!xs.length) return;
+      var v = xs.reduce(function (t, x) { return t + Number(x.valeur); }, 0); nA++;
+      var texte = al[2];
+      if (al[3]) { var y = chiffreService(al[0], al[3]); if (y && y.valeur != null && y.valeur !== '') texte += al[4].replace('#N', fmtChiffre(y)); }
+      var b = el('button', 'pcarte'); b.type = 'button';
+      b.title = xs.map(function (x) { return x.nom + ' : ' + fmtChiffre(x) + (x.detail ? ' — ' + x.detail : ''); }).join('\n');
+      b.append(el('span', 'plabel', libSvc(al[0])), el('span', 'pval' + (v > 0 ? ' rouge' : ''), fmtChiffre({ valeur: v, unite: xs[0].unite })), el('span', 'ptexte', texte));
+      b.addEventListener('click', function () { ouvrirService(al[0]); });
+      g1.append(b);
+    });
+    g1.insertBefore(cartePresences(), g1.firstChild);
+    s1.append(g1);
+    if (PRES_OUVERT) s1.append(detailPresences());
+    sec.append(s1);
+    // 2. Les services (période au choix : maintenant, un mois ou une année)
+    var s2 = el('section');
+    var t2 = el('div'); t2.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px';
+    var h2 = el('h2', null, 'Les services'); h2.style.margin = '0';
+    var selP = el('select'); selP.setAttribute('aria-label', 'Période du pilotage');
+    selP.style.cssText = 'font:inherit;font-size:13px;border:1px solid var(--trait);border-radius:99px;padding:6px 12px;background:var(--carte)';
+    selP.append(new Option('Maintenant (KPIs : dernier mois complet)', ''));
+    var auj0 = dateLoc(D.aujourdhui), an0 = auj0.getFullYear();
+    for (var im = 0; im < 13; im++) { var dm = new Date(an0, auj0.getMonth() - im, 1); var cm = dm.getFullYear() + '-' + ('0' + (dm.getMonth() + 1)).slice(-2); selP.append(new Option(kpiMois(cm) + (im === 0 ? ' (en cours)' : ''), cm)); }
+    [an0, an0 - 1].forEach(function (a) { selP.append(new Option('Année ' + a, 'AN:' + a)); });
+    selP.value = PER_PIL;
+    selP.addEventListener('change', function () { PER_PIL = selP.value; dessiner(); });
+    t2.append(h2, selP, el('p', 'aide', 'Clique sur un service pour voir ses chiffres et le tableau de ses KPIs.'));
+    s2.append(t2);
+    var bornes = null;   // [début, fin] de la période choisie (aaaa-mm-jj)
+    if (/^\d{4}-\d{2}$/.test(PER_PIL)) { var fm = new Date(Number(PER_PIL.slice(0, 4)), Number(PER_PIL.slice(5, 7)), 0); bornes = [PER_PIL + '-01', fm.getFullYear() + '-' + ('0' + (fm.getMonth() + 1)).slice(-2) + '-' + ('0' + fm.getDate()).slice(-2)]; }
+    else if (/^AN:/.test(PER_PIL)) bornes = [PER_PIL.slice(3) + '-01-01', PER_PIL.slice(3) + '-12-31'];
+    var libPer = !bornes ? '' : (/^AN:/.test(PER_PIL) ? ' (' + PER_PIL.slice(3) + ')' : ' (' + kpiMois(PER_PIL) + ')');
+    var g2 = el('div', 'pilote-grille');
+    var tous = (D.rh && D.rh.kpisTous) || [];
+    servicesListe().forEach(function (svc) {
+      var ev = tous.filter(function (k) { return (k.service || 'Sans service') === svc && (k.niveau || 'Évaluation') === 'Évaluation'; })
+        .map(function (k) { var pt = pointPeriode(k, PER_PIL); return pt ? kpiAtteint(Object.assign({}, k, { serie: [pt] })) : null; }).filter(function (x) { return x !== null; });
+      var pct = ev.length ? Math.round(ev.filter(Boolean).length / ev.length * 100) : null;
+      var b = el('button', 'pcarte'); b.type = 'button';
+      var tete = el('div', 'ptete'); tete.append(el('span', 'pnom', libSvc(svc)), el('span', 'pchip ' + (pct == null ? 'na' : pct >= 75 ? 'ok' : 'ko'), pct == null ? 'pas de cible' : pct + ' % à la cible'));
+      b.append(tete);
+      var lignes = [];
+      if (svc === 'Boutique') {
+        var j = (D.tb && D.tb.jours) || [], a0, b0, suffixe;
+        if (bornes) { a0 = bornes[0]; b0 = bornes[1]; suffixe = libPer; }
+        else { var d0 = dateLoc(D.aujourdhui); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7)); a0 = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2) + '-' + ('0' + d0.getDate()).slice(-2); b0 = D.aujourdhui; suffixe = ' (semaine)'; }
+        var sem = j.filter(function (r) { return r[0] >= a0 && r[0] <= b0; });
+        if (sem.length) {
+          lignes.push(['Ventes nettes' + suffixe, Math.round(sem.reduce(function (t, r) { return t + (r[3] || 0); }, 0)).toLocaleString('fr-CA') + ' $']);
+          lignes.push(['Ventes brutes' + suffixe, Math.round(sem.reduce(function (t, r) { return t + (r[7] || 0); }, 0)).toLocaleString('fr-CA') + ' $']);
+        }
+      } else {
+        ((D.tb && D.tb.services) || []).filter(function (x) { return x.service === svc; }).slice(0, 2).forEach(function (x) {
+          if (!bornes) { lignes.push([x.nom, fmtChiffre(x)]); return; }
+          var pt = TBM.serieDernierPoint(D, svc, x.nom, bornes[0], bornes[1] > D.aujourdhui ? D.aujourdhui : bornes[1]);
+          lignes.push([x.nom, pt ? TBM.fmtS(pt[1], x.unite) : '—']);
+        });
+      }
+      lignes.forEach(function (l) { var r = el('div', 'pligne'); r.append(el('span', null, l[0]), el('b', null, l[1])); b.append(r); });
+      b.addEventListener('click', function () { ouvrirService(svc); });
+      g2.append(b);
+    });
+    s2.append(g2); sec.append(s2);
+    // 3. L'équipe
+    var s3 = el('section'); s3.append(el('h2', null, 'L’équipe' + (libPer || ' (KPIs du dernier mois complet)')));
+    var boite = el('div', 'boite-equipe'), t = el('table', 'table-equipe');
+    var th = el('thead'), tr = el('tr');
+    ['Employé', 'Service', 'Note globale', 'KPIs à la cible', 'Projets en retard', 'Assiduité (' + ((D.rh && D.rh.jours) || 90) + ' j)'].forEach(function (h, i) { var x = el('th', null, h); x.scope = 'col'; tr.append(x); });
+    th.append(tr); t.append(th);
+    var tb = el('tbody');
+    personnes().forEach(function (n) {
+      var r = el('tr');
+      var c0 = el('th'); c0.scope = 'row'; var bn = el('button', null, n); bn.type = 'button'; bn.title = 'Ouvrir le suivi de ' + n;
+      bn.addEventListener('click', function () { ouvrirEmploye(n); }); c0.append(bn); r.append(c0);
+      r.append(el('td', 'muet', libSvc(serviceDe(n)) || '—'));
+      var ng = noteGlobale(n, PER_PIL), cN = el('td');
+      if (ng) { cN.append(el('b', ng.note >= ((D.param || {}).conforme || 60) ? null : 'rouge', String(Math.round(ng.note))), el('span', 'muet', ' ' + ng.niveau + (ng.provisoire ? ' (provisoire)' : ''))); } else cN.append(el('span', 'muet', '—'));
+      r.append(cN);
+      var cK = el('td');
+      if (ng && ng.kpis.total) { var mj = el('span', 'mini-jauge'); var sp = el('span'); sp.style.width = Math.round(ng.kpis.atteints / ng.kpis.total * 100) + '%'; mj.append(sp); cK.append(mj, ng.kpis.atteints + ' sur ' + ng.kpis.total); } else cK.append(el('span', 'muet', '—'));
+      r.append(cK);
+      var st = stats(D.projets.filter(function (p) { return rhNom(p.employe) === n; }));
+      var cR = el('td', st.retard ? 'rouge' : 'muet', String(st.retard)); if (st.retard) cR.style.fontWeight = '600'; r.append(cR);
+      var a = D.rh && D.rh.assiduite && D.rh.assiduite[n], txt = '—';
+      if (a) { var ret = a['Retards'] || 0, abs = a['Absences non justifiées'] || 0; txt = (!ret && !abs) ? 'RAS' : [ret ? ret + ' retard' + (ret > 1 ? 's' : '') : '', abs ? abs + ' absence' + (abs > 1 ? 's' : '') : ''].filter(Boolean).join(', '); }
+      var cA = el('td', 'muet'); var sA = el('span', null, txt); cA.append(sA);
+      if (a) avecBulle(sA, 'Assiduité de ' + n, detailAssiduite(a));
+      r.append(cA);
+      tb.append(r);
+    });
+    t.append(tb); boite.append(t); s3.append(boite); sec.append(s3);
+    return sec;
+  }
+
+  function pageEquipe(c) {
+    var liste = visibles();
+    if (VUE_SERVICE) {
+      var ret = el('button', 'bouton', '← Pilotage'); ret.type = 'button';
+      ret.addEventListener('click', function () { VUE_SERVICE = false; dessiner(); window.scrollTo({top: 0, behavior: 'smooth'}); });
+      c.append(ret);
+      try { c.append(blocServices()); }
+      catch (e) { console.error(e); c.append(el('p', 'kpi-alerte', 'Erreur d’affichage du service « ' + SERVICE + ' » : ' + e.message + ' (envoie une capture à Nina).')); }
+      return;
+    }
+    try { c.append(blocPilotage()); }
+    catch (e) { console.error(e); c.append(el('p', 'kpi-alerte', 'Erreur d’affichage du pilotage : ' + e.message + ' (envoie une capture à Nina).')); }
+    c.append(blocRetoursEquipe());
+    c.append(el('h3', 'titre-bloc', 'Projets des roadmaps'));
+    blocSynthese(c, liste, 'toute l’équipe');
+    var sec = el('section');
+    sec.append(el('h2', null, 'Par responsable'), el('p', 'aide', 'Clique sur une carte pour ouvrir la page de la personne.'));
+    var g = el('div', 'equipe');
+    var noms = Array.from(new Set(D.projets.map(function (p) { return p.employe; }))).filter(function (n) { return !estDirection(n); }).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+    noms.forEach(function (n) {
+      var st = stats(D.projets.filter(function (p) { return p.employe === n; }));
+      var b = el('button', 'carte personne'); b.type = 'button';
+      var haut = el('div', 'personne-haut'); haut.append(el('span', 'personne-nom', n), el('span', 'personne-pct', st.pct + ' %'));
+      var j = el('div', 'jauge'); var sp = el('span'); sp.style.width = st.pct + '%'; j.append(sp);
+      var pa = el('div', 'pastilles');
+      pa.append(el('span', 'pastille', st.actifs + ' projet' + (st.actifs > 1 ? 's' : '')));
+      if (st.retard) pa.append(el('span', 'pastille rouge', st.retard + ' en retard'));
+      if (st.bientot) pa.append(el('span', 'pastille orange', st.bientot + ' sous 30 j'));
+      if (st.faits) pa.append(el('span', 'pastille vert', st.faits + ' terminé' + (st.faits > 1 ? 's' : '')));
+      if (st.valider) pa.append(el('span', 'pastille', st.valider + ' à valider'));
+      var ks = kpiScore(n);
+      if (ks.total) pa.append(el('span', 'pastille ' + (ks.atteints === ks.total ? 'vert' : 'orange'), 'KPI ' + ks.atteints + '/' + ks.total + ' atteints'));
+      b.append(haut, j, pa);
+      b.addEventListener('click', function () { ouvrirEmploye(rhNom(n)); });
+      g.append(b);
+    });
+    sec.append(g); c.append(sec);
+    var deux = el('section', 'deux');
+    deux.append(blocPriorites(liste), blocEcheancier(liste));
+    c.append(deux);
+    c.append(blocTableau(liste));
+  }
+
+  function pageEmploye(c) {
+    var liste = visibles();
+    var tete = el('div', 'entete-emp');
+    var ret = el('button', 'bouton', '← Toute l’équipe'); ret.type = 'button';
+    ret.addEventListener('click', function () { ouvrirEmploye(''); });
+    var tt = el('div'); tt.append(el('h2', null, EMP));
+    var sv = serviceDe(EMP); if (sv) tt.append(el('span', 'muet', libSvc(sv)));
+    tete.append(ret, tt); c.append(tete);
+
+    // KPIs en premier
+    var sk = el('section');
+    var teteK = el('div', 'fiche-tete'); teteK.append(el('h3', 'titre-bloc premier', 'Indicateurs'));
+    var moisEmp = Array.from(new Set([].concat.apply([], rhKpis(EMP).map(function (k) { return (k.serie || []).map(function (p) { return p.mois; }).concat(k.encours ? [k.encours.mois] : []); })))).sort().reverse();
+    var selP = el('select'); selP.setAttribute('aria-label', 'Période');
+    selP.style.cssText = 'border:1px solid var(--trait);border-radius:99px;padding:7px 12px;background:var(--carte)';
+    optionsPeriode(selP, moisEmp); selP.value = PERIODE;
+    selP.addEventListener('change', function () { PERIODE = selP.value; dessiner(); });
+    teteK.append(selP); sk.append(teteK);
+    var kl = rhKpis(EMP);
+    if (D.erreurKpi) sk.append(el('p', 'kpi-alerte', D.erreurKpi));
+    else if (!kl.length) sk.append(el('p', 'kpi-alerte', 'Aucun KPI affecté à ' + EMP + ' dans Base RH.'));
+    else sk.append(kpiBloc(kl));
+    c.append(sk);
+
+    // Résumé en 4 chiffres
+    var s = stats(liste), ks = kpiScore(nomRoadmap(EMP));
+    if (!ks.total) {
+      var ev = rhKpis(EMP).filter(function (k) { return (k.niveau || 'Évaluation') === 'Évaluation' && kpiAtteint(k) !== null; });
+      ks = { total: ev.length, atteints: ev.filter(function (k) { return kpiAtteint(k); }).length };
+    }
+    var a = D.rh && D.rh.assiduite && D.rh.assiduite[EMP];
+    var co = D.rh && D.rh.comportement && D.rh.comportement[EMP];
+    var incidents = a ? (a['Retards'] || 0) + (a['Absences non justifiées'] || 0) + (a['Départ avant la fin du quart'] || 0) + (a['Départ après la fin du quart'] || 0) : null;
+    c.append(blocNoteGlobale(EMP, ks, a, co));
+    var r = el('div', 'resume-emp'); r.style.marginTop = '24px';
+    function bloc(nom, val, cls, note) { var d = el('div', 'carte'); d.append(el('p', 'tuile-nom', nom), el('div', 'tuile-val ' + (cls || ''), val), el('p', 'tuile-note', note)); return d; }
+    var tA = bloc('Assiduité', incidents == null ? '—' : String(incidents), incidents ? 'rouge' : (incidents === 0 ? 'vert' : ''), incidents == null ? 'Aucune donnée' : 'Retards, absences non justifiées et départs hors horaire (' + ((D.rh && D.rh.jours) || 90) + ' j)');
+    var tC = bloc('Comportement', co && co.nb && co.moyenne != null ? nb(co.moyenne) + ' / 5' : '—', '', co && co.nb ? co.trimestre + (co.sansFait ? ' · aucun fait au journal, note par défaut' : '') : 'Pas encore évalué');
+    if (a) avecBulle(tA, 'Assiduité — ' + ((D.rh && D.rh.jours) || 90) + ' derniers jours', detailAssiduite(a));
+    avecBulle(tC, 'Comportement', detailComportement(EMP, co));
+    r.append(
+      bloc('KPIs atteints', ks.total ? ks.atteints + '/' + ks.total : '—', ks.total ? (ks.atteints === ks.total ? 'vert' : 'orange') : '', ks.total ? 'KPIs d’évaluation avec cible' : 'Aucune cible chiffrée'),
+      bloc('Roadmap', liste.length ? s.pct + ' %' : '—', 'vert', liste.length ? s.actifs + ' projets, ' + s.retard + ' en retard' : 'Pas de roadmap'),
+      tA, tC
+    );
+    c.append(r);
+
+    c.append(ficheRH(EMP, EMP, true));
+    c.append(blocRetoursEmploye(EMP));
+
+    c.append(el('h3', 'titre-bloc', 'Projets de la roadmap'));
+    if (liste.length) {
+      blocSynthese(c, liste, EMP);
+      var deux = el('section', 'deux');
+      deux.append(blocPriorites(liste), blocEcheancier(liste));
+      c.append(deux);
+    } else {
+      c.append(el('p', 'muet', EMP + ' n’a pas de roadmap pour l’instant. Tu peux lui ajouter un projet ci-dessous.'));
+    }
+    c.append(blocTableau(liste));
+  }
+
+  function dessiner() {
+    var c = document.getElementById('contenu');
+    c.replaceChildren();
+    if (MODE_ADMIN) { pageAdmin(c); return; }
+    if (EMP) pageEmploye(c); else pageEquipe(c);
+    var def = el('details', 'def');
+    def.append(el('summary', null, 'Comment sont calculés les indicateurs'),
+      el('p', null, 'Projets actifs : tous sauf les abandonnés. Avancement d’un projet : 100 % s’il est fait ; sinon le % de ta dernière note de suivi si elle est plus récente que la mise à jour du responsable ; sinon le % déclaré par le responsable. En retard : échéance dépassée sans statut Fait. À valider : lignes modifiées par le responsable depuis la dernière validation. KPIs atteints : KPIs d’évaluation dont le dernier résultat respecte la cible. Assiduité et journal : ' + ((D.rh && D.rh.jours) || 90) + ' derniers jours, lus dans Base RH.'));
+    c.append(def);
+  }
+
+  function blocPriorites(liste) {
+    var d = el('div', 'carte');
+    d.append(el('h2', null, 'À traiter en priorité'), el('p', 'aide', 'Les projets classés 1, 2 ou 3 dans la liste ci-dessous.'));
+    var total = 0;
+    [1, 2, 3].forEach(function (n) {
+      var items = liste.filter(function (p) { return p.priorite === n; });
+      if (!items.length) return;
+      total += items.length;
+      var g = el('div', 'prio-groupe');
+      var h = el('h3'); h.append(el('span', 'rang r' + n, String(n)), 'Priorité ' + n); g.append(h);
+      var ul = el('ul', 'prio-liste');
+      items.forEach(function (p) {
+        var li = el('li');
+        var a = alerte(p) || 'À venir';
+        li.append(el('span', 'pastille ' + (a === 'En retard' ? 'rouge' : a === 'Sous 30 jours' ? 'orange' : a === 'Terminé' ? 'vert' : ''), a));
+        var tt = el('div', 'prio-titre'); tt.append(nomAvecDesc(p)); li.append(tt);
+        li.append(el('div', 'prio-meta', p.employe + ', échéance ' + moisAnnee(p.echeance) + ', ' + p.statut + (p.etape ? '. Prochaine étape : ' + p.etape : '')));
+        ul.append(li);
+      });
+      g.append(ul); d.append(g);
+    });
+    if (!total) d.append(el('p', 'vide', 'Aucun projet prioritaire pour l’instant. Dans la liste, touche 1, 2 ou 3 en face d’un projet pour le classer ici.'));
+    return d;
+  }
+
+  function blocEcheancier(liste) {
+    var d = el('div', 'carte');
+    d.append(el('h2', null, 'Échéancier'), el('p', 'aide', 'Nombre de projets par mois d’échéance.'));
+    var par = {};
+    liste.forEach(function (p) {
+      if (p.statut === 'Abandonné' || !p.echeance) return;
+      var k = p.echeance.slice(0, 7);
+      par[k] = par[k] || {'Terminé': 0, 'En retard': 0, 'Sous 30 jours': 0, 'À venir': 0};
+      var a = alerte(p) || 'À venir'; par[k][a]++;
+    });
+    var cles = Object.keys(par).sort();
+    if (!cles.length) { d.append(el('p', 'vide', 'Aucune échéance.')); return d; }
+    var max = Math.max.apply(null, cles.map(function (k) { var v = par[k]; return v['Terminé'] + v['En retard'] + v['Sous 30 jours'] + v['À venir']; }));
+    var couleurs = {'Terminé': 'var(--fait)', 'En retard': 'var(--retard)', 'Sous 30 jours': 'var(--bientot)', 'À venir': 'var(--avenir)'};
+    var graph = el('div', 'graph'), mois = el('div', 'mois');
+    cles.forEach(function (k) {
+      var v = par[k], tot = v['Terminé'] + v['En retard'] + v['Sous 30 jours'] + v['À venir'];
+      var col = el('div', 'colonne');
+      var pile = el('div', 'pile'); pile.style.height = Math.round(tot / max * 180) + 'px';
+      ['Terminé', 'En retard', 'Sous 30 jours', 'À venir'].forEach(function (s) {
+        if (!v[s]) return; var sp = el('span'); sp.style.height = (v[s] / tot * 100) + '%'; sp.style.background = couleurs[s]; pile.append(sp);
+      });
+      var a = k.split('-'); var lib = MOIS[Number(a[1]) - 1] + ' ' + a[0].slice(2);
+      var bulle = el('div', 'bulle', lib + ' : ' + ['Terminé', 'En retard', 'Sous 30 jours', 'À venir'].filter(function (s) { return v[s]; }).map(function (s) { return v[s] + ' ' + s.toLowerCase(); }).join(', '));
+      col.append(bulle, pile); graph.append(col); mois.append(el('span', null, lib));
+    });
+    graph.addEventListener('scroll', function () { mois.scrollLeft = graph.scrollLeft; });
+    var lg = el('div', 'legende');
+    ['Terminé', 'En retard', 'Sous 30 jours', 'À venir'].forEach(function (s) { var sp = el('span'); var i = el('i'); i.style.background = couleurs[s]; sp.append(i, s); lg.append(sp); });
+    d.append(graph, mois, lg);
+    return d;
+  }
+
+  /* ---------- Infobulle description ---------- */
+  var bulle = document.getElementById('infobulle');
+  function nomAvecDesc(p) {
+    var s = el('span', 'nom-projet', p.projet);
+    if (p.description) {
+      s.classList.add('avec-desc');
+      s.addEventListener('mouseenter', function () {
+        bulle.textContent = p.description; bulle.style.display = 'block';
+        var r = s.getBoundingClientRect();
+        var left = Math.min(Math.max(8, r.left), window.innerWidth - 356);
+        var top = r.bottom + 8; if (top + bulle.offsetHeight > window.innerHeight - 8) top = r.top - bulle.offsetHeight - 8;
+        bulle.style.left = left + 'px'; bulle.style.top = top + 'px';
+      });
+      s.addEventListener('mouseleave', function () { bulle.style.display = 'none'; });
+    }
+    return s;
+  }
+  window.addEventListener('scroll', function () { bulle.style.display = 'none'; }, true);
+
+  /* ---------- Tableau ---------- */
+  var TRI = { col: '', sens: 1 };
+  var ORDRE_STATUT = ['À confirmer', 'À faire', 'En cours', 'Fait', 'Abandonné'];
+  var ORDRE_ALERTE = ['En retard', 'Sous 30 jours', '', 'Terminé'];
+  function cleTri(p, col) {
+    if (col === 'Priorité') return p.priorite || 9;
+    if (col === 'Responsable') return p.employe;
+    if (col === 'Projet') return p.projet;
+    if (col === 'Échéance') return p.echeance || '9999';
+    if (col === 'Statut') return ORDRE_STATUT.indexOf(p.statut);
+    if (col === 'Avancement') { var v = avancement(p); return v == null ? -1 : v; }
+    if (col === 'Prochaine étape') return p.etape || '';
+    if (col === 'Alerte') return ORDRE_ALERTE.indexOf(alerte(p));
+    if (col === 'Mis à jour') return p.maj || '';
+    return 0;
+  }
+  function comparerTri(a, b) {
+    if (!TRI.col) return 0;
+    var x = cleTri(a, TRI.col), y = cleTri(b, TRI.col);
+    var r = (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y), 'fr', { sensitivity: 'base' });
+    return r * TRI.sens;
+  }
+  function blocTableau(liste) {
+    var sec = el('section');
+    sec.append(el('h2', null, 'Tous les projets'), el('p', 'aide', 'Survole un projet pour sa description. Clique sur une ligne pour le modifier, ajouter une note de suivi ou valider : tout est enregistré dans le Google Sheet.'));
+    var az = el('div', 'ajout-zone');
+    var bAj = el('button', 'bouton', AJOUT ? 'Fermer' : '+ Ajouter un projet'); bAj.type = 'button';
+    bAj.addEventListener('click', function () { AJOUT = !AJOUT; dessiner(); });
+    az.append(bAj);
+    if (AJOUT) {
+      var f = el('div', 'formulaire');
+      var iN = el('input'); var iE = el('select'); var iM = el('input'); iM.type = 'month'; var iC = el('select'); var iT = el('select');
+      [['Projet', 'Projet'], ['Socle', 'Mission du poste'], ['Idée', 'Idée à étudier']].forEach(function (t) { iT.append(new Option(t[1], t[0])); });
+      Array.from(new Set(D.projets.map(function (x) { return x.employe; }))).sort(function (a, b) { return a.localeCompare(b, 'fr'); }).forEach(function (n) { iE.append(new Option(n, n)); });
+      if (EMP) iE.value = nomRoadmap(EMP);
+      D.categories.forEach(function (c) { iC.append(new Option(c, c)); });
+      f.append(el('label', null, 'Nom'), iN, el('label', null, 'Type'), iT, el('label', null, 'Responsable'), iE, el('label', null, 'Mois d’échéance (facultatif pour une mission ou une idée)'), iM, el('label', null, 'Catégorie'), iC);
+      var aa = el('div', 'actions'); var bOk = el('button', 'principal', 'Ajouter'); bOk.type = 'button'; var mm = el('span', 'message');
+      bOk.addEventListener('click', function () {
+        bOk.disabled = true; mm.textContent = 'Ajout…';
+        google.script.run.withSuccessHandler(function (d) { D = d; AJOUT = false; dessiner(); })
+          .withFailureHandler(function (er) { bOk.disabled = false; mm.className = 'message erreur'; mm.textContent = er.message || 'Projet non ajouté.'; })
+          .ajouterProjetDirection(JETON, iE.value, iN.value, iM.value, iC.value, iT.value);
+      });
+      aa.append(bOk, mm); f.append(aa); az.append(f);
+    }
+    sec.append(az);
+    var zone = el('div', 'table-zone');
+    var table = el('table'); var thead = el('thead'); var hr = el('tr');
+    ['Priorité', 'Responsable', 'Projet', 'Échéance', 'Statut', 'Avancement', 'Prochaine étape', 'Alerte', 'Mis à jour'].forEach(function (h) {
+      var th = el('th'); th.scope = 'col';
+      var actif = TRI.col === h;
+      th.setAttribute('aria-sort', actif ? (TRI.sens > 0 ? 'ascending' : 'descending') : 'none');
+      var b = el('button', 'tri' + (actif ? ' actif' : ''), h + (actif ? (TRI.sens > 0 ? ' ↑' : ' ↓') : ''));
+      b.type = 'button'; b.title = actif ? (TRI.sens > 0 ? 'Trier en ordre décroissant' : 'Revenir à l’ordre par défaut') : 'Trier en ordre croissant';
+      b.addEventListener('click', function () {
+        if (TRI.col !== h) TRI = { col: h, sens: 1 };
+        else if (TRI.sens > 0) TRI.sens = -1;
+        else TRI = { col: '', sens: 1 };
+        dessiner();
+      });
+      th.append(b); hr.append(th);
+    });
+    thead.append(hr); table.append(thead);
+    var tb = el('tbody');
+    var projetsSeuls = liste.filter(estProjet);
+    var cats = D.categories.slice();
+    if (projetsSeuls.some(function (p) { return cats.indexOf(p.categorie) < 0; })) cats.push('Non classé');
+    cats.push('§Socle', '§Idée');
+    var ordreMois = function (p) { return p.echeance || '9999'; };
+    cats.forEach(function (cat) {
+      var items = (cat.charAt(0) === '§' ? liste.filter(function (p) { return p.type === cat.slice(1); }) : projetsSeuls.filter(function (p) { return cat === 'Non classé' ? D.categories.indexOf(p.categorie) < 0 : p.categorie === cat; }))
+        .sort(function (a, b) { return comparerTri(a, b) || (a.priorite || 9) - (b.priorite || 9) || ordreMois(a).localeCompare(ordreMois(b)) || a.employe.localeCompare(b.employe, 'fr'); });
+      if (!items.length) return;
+      var st = stats(items);
+      var ch = el('tr', 'cat'); var th = el('th'); th.colSpan = 9; th.scope = 'colgroup';
+      if (cat === '§Socle') th.append('Missions du poste', el('span', null, items.length + ' tâche' + (items.length > 1 ? 's' : '') + ' du quotidien non couvertes par un KPI'));
+      else if (cat === '§Idée') th.append('Idées à étudier', el('span', null, items.length + ' idée' + (items.length > 1 ? 's' : '') + ' proposée' + (items.length > 1 ? 's' : '') + ' dans les roadmaps'));
+      else th.append(cat, el('span', null, items.length + ' projet' + (items.length > 1 ? 's' : '') + ', ' + st.pct + ' % d’avancement' + (st.retard ? ', ' + st.retard + ' en retard' : '')));
+      ch.append(th); tb.append(ch);
+      items.forEach(function (p) { tb.append(ligneProjet(p)); if (OUVERT === String(p.ligne)) tb.append(ligneDetail(p)); });
+    });
+    table.append(tb); zone.append(table); sec.append(zone);
+    return sec;
+  }
+
+  function ligneProjet(p) {
+    var tr = el('tr', 'ligne' + (OUVERT === String(p.ligne) ? ' ouverte' : ''));
+    tr.tabIndex = 0; tr.setAttribute('aria-expanded', OUVERT === String(p.ligne) ? 'true' : 'false');
+    function basculer() { OUVERT = OUVERT === String(p.ligne) ? '' : String(p.ligne); dessiner(); }
+    tr.addEventListener('click', function (e) { if (e.target.closest('.choix')) return; basculer(); });
+    tr.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); basculer(); } });
+    function td(contenu, cls) { var c = el('td', cls); if (contenu != null) { if (typeof contenu === 'string') c.textContent = contenu; else c.append(contenu); } tr.append(c); return c; }
+
+    var choix = el('span', 'choix'); choix.setAttribute('role', 'group'); choix.setAttribute('aria-label', 'Priorité');
+    [1, 2, 3].forEach(function (n) {
+      var b = el('button', null, String(n)); b.type = 'button';
+      b.setAttribute('aria-pressed', p.priorite === n ? 'true' : 'false');
+      b.title = p.priorite === n ? 'Retirer la priorité' : 'Priorité ' + n;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var nv = p.priorite === n ? 0 : n, ancien = p.priorite;
+        p.priorite = nv || null; dessiner();
+        google.script.run.withFailureHandler(function (er) { p.priorite = ancien; dessiner(); alert(er.message || 'Priorité non enregistrée.'); })
+          .definirPriorite(JETON, p.ligne, p.projet, nv);
+      });
+      choix.append(b);
+    });
+    td(choix);
+    td(p.employe);
+    var cellNom = td(null); cellNom.append(nomAvecDesc(p));
+    var nb = notesDe(p).length;
+    cellNom.append(el('span', 'compteur', nb ? nb + ' note' + (nb > 1 ? 's' : '') + ' de suivi' : 'Ajouter une note'));
+    td(p.echeance ? moisAnnee(p.echeance) : (p.type === 'Socle' ? 'En continu' : '—'), 'num');
+    td(el('span', 'statut ' + (STATUT_CLS[p.statut] || ''), p.statut));
+    var v = avancement(p); var cav = td(null, 'num');
+    var mini = el('span', 'mini'); var f = el('span'); f.style.width = (v || 0) + '%'; mini.append(f);
+    cav.append(mini, v == null ? '—' : v + ' %');
+    td(p.etape || '—', p.etape ? '' : 'muet');
+    var a = alerte(p); var ca = td(null);
+    if (a) ca.append(el('span', 'pastille ' + (a === 'En retard' ? 'rouge' : a === 'Sous 30 jours' ? 'orange' : 'vert'), a));
+    td((p.maj ? dateLongue(p.maj) : 'jamais') + (p.valide ? ', validé' : ''), 'num muet');
+    return tr;
+  }
+
+  function ligneDetail(p) {
+    var tr = el('tr', 'detail'); var td = el('td'); td.colSpan = 9;
+    var pan = el('div', 'panneau');
+
+    var c1 = el('div', 'formulaire');
+    c1.append(el('h4', null, 'Modifier le projet'));
+    function champ(lbl, input) { var l = el('label', null, lbl); c1.append(l, input); return input; }
+    var fNom = el('input'); fNom.value = p.projet; champ('Nom du projet', fNom);
+    var fDesc = el('textarea'); fDesc.rows = 3; fDesc.value = p.description || ''; champ('Description (affichée au survol)', fDesc);
+    var ligne2 = el('div', 'deux-champs');
+    var bR = el('div'); var fEmp = el('select');
+    Array.from(new Set(D.projets.map(function (x) { return x.employe; }))).sort(function (a, b) { return a.localeCompare(b, 'fr'); }).forEach(function (n) { fEmp.append(new Option(n, n)); });
+    fEmp.value = p.employe; bR.append(el('label', null, 'Responsable'), fEmp);
+    var bE = el('div'); var fEch = el('input'); fEch.type = 'month'; fEch.value = p.echeance ? p.echeance.slice(0, 7) : ''; bE.append(el('label', null, 'Échéance'), fEch);
+    ligne2.append(bR, bE); c1.append(ligne2);
+    var ligne3 = el('div', 'deux-champs');
+    var bS = el('div'); var fSt = el('select'); (D.statuts || ['À confirmer', 'À faire', 'En cours', 'Fait', 'Abandonné']).forEach(function (s) { fSt.append(new Option(s, s)); }); fSt.value = p.statut; bS.append(el('label', null, 'Statut'), fSt);
+    var bA = el('div'); var fAv = el('input'); fAv.type = 'number'; fAv.min = '0'; fAv.max = '100'; fAv.step = '5'; var vv = avancement(p); fAv.value = vv == null ? '' : String(vv); bA.append(el('label', null, 'Avancement (%)'), fAv);
+    ligne3.append(bS, bA); c1.append(ligne3);
+    var fEt = el('textarea'); fEt.rows = 2; fEt.value = p.etape || ''; champ('Prochaine étape', fEt);
+    var fTy = el('select'); [['Projet', 'Projet'], ['Socle', 'Mission du poste'], ['Idée', 'Idée à étudier']].forEach(function (t) { fTy.append(new Option(t[1], t[0])); }); fTy.value = p.type || 'Projet'; champ('Type', fTy);
+    var sel = el('select'); D.categories.forEach(function (c) { sel.append(new Option(c, c)); });
+    if (D.categories.indexOf(p.categorie) < 0) sel.prepend(new Option('Non classé', ''));
+    sel.value = D.categories.indexOf(p.categorie) >= 0 ? p.categorie : ''; champ('Catégorie', sel);
+    var act1 = el('div', 'actions');
+    var bSave = el('button', 'principal', 'Enregistrer les modifications'); bSave.type = 'button';
+    var m1 = el('span', 'message');
+    bSave.addEventListener('click', function () {
+      bSave.disabled = true; m1.className = 'message'; m1.textContent = 'Enregistrement…';
+      var cat = sel.value;
+      google.script.run
+        .withSuccessHandler(function (np) {
+          if (cat && cat !== p.categorie) google.script.run.definirCategorie(JETON, np.ligne, np.projet, cat);
+          np.categorie = cat || np.categorie;
+          D.notes.forEach(function (n) { if (n.employe === p.employe && n.projet === p.projet) { n.employe = np.employe; n.projet = np.projet; } });
+          Object.keys(np).forEach(function (k) { p[k] = np[k]; });
+          dessiner();
+        })
+        .withFailureHandler(function (er) { bSave.disabled = false; m1.className = 'message erreur'; m1.textContent = er.message || 'Modifications non enregistrées.'; })
+        .modifierProjet(JETON, p.ligne, p.projet, { projet: fNom.value, description: fDesc.value, employe: fEmp.value, echeance: fEch.value, statut: fSt.value, avancement: fAv.value, etape: fEt.value, type: fTy.value });
+    });
+    var bv = el('button', 'bouton', p.valide ? 'Validé ✓ (retirer)' : 'Valider cette ligne'); bv.type = 'button';
+    bv.addEventListener('click', function () {
+      var nv = !p.valide; p.valide = nv; dessiner();
+      google.script.run.withFailureHandler(function (er) { p.valide = !nv; dessiner(); alert(er.message || 'Validation non enregistrée.'); })
+        .validerProjet(JETON, p.ligne, p.projet, nv);
+    });
+    act1.append(bSave, bv, m1); c1.append(act1);
+    c1.append(el('p', 'muet', 'Dernière mise à jour du responsable : ' + (p.maj ? dateLongue(p.maj) : 'jamais') + '.'))
+
+    var c2 = el('div');
+    c2.append(el('h4', null, 'Ajouter une note de suivi'));
+    var cur = el('div', 'curseur');
+    var inp = el('input'); inp.type = 'range'; inp.min = '0'; inp.max = '100'; inp.step = '5';
+    var v = avancement(p); inp.value = String(v == null ? 0 : v); inp.setAttribute('aria-label', 'Avancement en pourcentage');
+    var out = el('output', null, inp.value + ' %');
+    inp.addEventListener('input', function () { out.textContent = inp.value + ' %'; });
+    cur.append(inp, out);
+    var ta = el('textarea'); ta.placeholder = 'Note d’avancement : ce qui a été fait, décidé, ou ce qui bloque'; ta.setAttribute('aria-label', 'Note d’avancement');
+    var act = el('div', 'actions');
+    var bs = el('button', 'principal', 'Enregistrer la note'); bs.type = 'button';
+    var msg = el('span', 'message');
+    bs.addEventListener('click', function () {
+      if (!ta.value.trim()) { msg.className = 'message erreur'; msg.textContent = 'Écris une note avant d’enregistrer.'; return; }
+      bs.disabled = true; msg.className = 'message'; msg.textContent = 'Enregistrement…';
+      google.script.run
+        .withSuccessHandler(function (n) { D.notes.push(n); dessiner(); })
+        .withFailureHandler(function (er) { bs.disabled = false; msg.className = 'message erreur'; msg.textContent = er.message || 'Note non enregistrée.'; })
+        .ajouterNote(JETON, p.ligne, p.projet, Number(inp.value), ta.value);
+    });
+    act.append(bs, msg);
+    c2.append(cur, ta, act);
+
+    var c3 = el('div');
+    c3.append(el('h4', null, 'Historique des notes'));
+    var ns = notesDe(p);
+    if (!ns.length) c3.append(el('p', 'muet', 'Aucune note pour l’instant.'));
+    else {
+      var ul = el('ul', 'historique');
+      ns.forEach(function (n) {
+        var li = el('li'); var h = el('div', 'h-haut');
+        h.append(el('span', null, dateLongue(n.date) + (n.auteur ? ', ' + n.auteur : '')), el('b', null, n.avancement == null ? '—' : n.avancement + ' %'));
+        li.append(h, el('div', 'h-txt', n.note)); ul.append(li);
+      });
+      c3.append(ul);
+    }
+
+    pan.append(c1, c2, c3); td.append(pan); tr.append(td);
+    return tr;
+  }
+
+  if (D_INITIAL) { D = D_INITIAL; remplirFiltre(); afficherVentesBrutes(); dessiner(); } else charger();
+</script>
+</body>
+</html>
